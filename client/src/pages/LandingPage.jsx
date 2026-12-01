@@ -4,19 +4,51 @@ import { PublicNavbar, PublicFooter } from '../components/PublicChrome';
 import './LandingPage.css';
 
 const INITIAL_DEMO_SQUADS = [
-  { id: 'soul', tag: 'SOUL', name: 'Team Soul', placementPts: 10, kills: 12, aliveCount: 4, eliminated: false },
-  { id: 'godl', tag: 'GODL', name: 'GodLike', placementPts: 6, kills: 11, aliveCount: 4, eliminated: false },
-  { id: 'tx', tag: 'TX', name: 'Team XSpark', placementPts: 5, kills: 9, aliveCount: 3, eliminated: false },
-  { id: 'og', tag: 'OG', name: 'Orangutan', placementPts: 4, kills: 7, aliveCount: 2, eliminated: false },
+  { id: 'soul', tag: 'SOUL', short: 'SL', name: 'Team Soul', color: '#f59e0b', placementPts: 10, kills: 12, aliveCount: 4, eliminated: false },
+  { id: 'godl', tag: 'GODL', short: 'GL', name: 'GodLike', color: '#8b5cf6', placementPts: 6, kills: 11, aliveCount: 4, eliminated: false },
+  { id: 'tx', tag: 'TX', short: 'TX', name: 'Team XSpark', color: '#38bdf8', placementPts: 5, kills: 9, aliveCount: 3, eliminated: false },
+  { id: 'og', tag: 'OG', short: 'OG', name: 'Orangutan', color: '#f97316', placementPts: 4, kills: 7, aliveCount: 2, eliminated: false },
 ];
+
+const SCORING_PRESETS = {
+  bgmi: {
+    label: 'BGMI 10-PT',
+    winLabel: 'WWCD',
+    rows: [
+      { pos: '#1 (WWCD)', pts: '+10 PTS' },
+      { pos: '#2 Place', pts: '+6 PTS' },
+      { pos: '#3 Place', pts: '+5 PTS' },
+      { pos: 'Each Finish', pts: '+1 PT' },
+    ],
+  },
+  freefire: {
+    label: 'FREE FIRE MAX 12-PT',
+    winLabel: 'BOOYAH',
+    rows: [
+      { pos: '#1 (BOOYAH)', pts: '+12 PTS' },
+      { pos: '#2 Place', pts: '+9 PTS' },
+      { pos: '#3 Place', pts: '+8 PTS' },
+      { pos: 'Each Kill', pts: '+1 PT' },
+    ],
+  },
+};
 
 const LandingPage = () => {
   const { hash } = useLocation();
   const [squads, setSquads] = useState(INITIAL_DEMO_SQUADS);
+  const [syncSeq, setSyncSeq] = useState(0);
+  const [lastUpdatedId, setLastUpdatedId] = useState(null);
+  const [killFeedToast, setKillFeedToast] = useState(null);
   const [elimBanner, setElimBanner] = useState(null);
   const [booyahBanner, setBooyahBanner] = useState(null);
+  const [activePreset, setActivePreset] = useState('bgmi');
+  const [copiedUrl, setCopiedUrl] = useState(false);
+
   const elimTimerRef = useRef(null);
   const booyahTimerRef = useRef(null);
+  const killFeedTimerRef = useRef(null);
+  const copyTimerRef = useRef(null);
+  const pulseTimerRef = useRef(null);
 
   useEffect(() => {
     if (hash) {
@@ -27,10 +59,39 @@ const LandingPage = () => {
     }
   }, [hash]);
 
+  // Progressive scroll reveals below the fold (once-only, respects reduced motion cleanly in CSS)
+  useEffect(() => {
+    const nodes = document.querySelectorAll('.cp-reveal');
+    if (!nodes.length) return undefined;
+
+    if (typeof IntersectionObserver === 'undefined') {
+      nodes.forEach((el) => el.classList.add('is-visible'));
+      return undefined;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-visible');
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.14, rootMargin: '0px 0px -30px 0px' }
+    );
+
+    nodes.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, []);
+
   useEffect(() => {
     return () => {
       if (elimTimerRef.current) clearTimeout(elimTimerRef.current);
       if (booyahTimerRef.current) clearTimeout(booyahTimerRef.current);
+      if (killFeedTimerRef.current) clearTimeout(killFeedTimerRef.current);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
     };
   }, []);
 
@@ -47,16 +108,33 @@ const LandingPage = () => {
       });
   }, [squads]);
 
+  const fireSyncFeedback = (squadId) => {
+    setSyncSeq((n) => n + 1);
+    setLastUpdatedId(squadId);
+    if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
+    pulseTimerRef.current = setTimeout(() => {
+      setLastUpdatedId(null);
+    }, 650);
+  };
+
   const handleAddKill = (squadId) => {
+    let scoredSquad = null;
     setSquads((prev) =>
       prev.map((sq) => {
         if (sq.id !== squadId) return sq;
-        return {
-          ...sq,
-          kills: sq.kills + 1,
-        };
+        scoredSquad = { ...sq, kills: sq.kills + 1 };
+        return scoredSquad;
       })
     );
+    fireSyncFeedback(squadId);
+
+    if (scoredSquad) {
+      if (killFeedTimerRef.current) clearTimeout(killFeedTimerRef.current);
+      setKillFeedToast(`${scoredSquad.tag} +1 ELIM (${scoredSquad.kills} TOTAL)`);
+      killFeedTimerRef.current = setTimeout(() => {
+        setKillFeedToast(null);
+      }, 1700);
+    }
   };
 
   const handleToggleEliminate = (squadId) => {
@@ -75,10 +153,12 @@ const LandingPage = () => {
         };
       })
     );
+    fireSyncFeedback(squadId);
 
     if (elimTimerRef.current) clearTimeout(elimTimerRef.current);
     if (becomingEliminated && targetSquad) {
       setBooyahBanner(null);
+      setKillFeedToast(null);
       setElimBanner({
         tag: targetSquad.tag,
         name: targetSquad.name,
@@ -95,7 +175,9 @@ const LandingPage = () => {
   const handleTriggerBooyah = () => {
     if (booyahTimerRef.current) clearTimeout(booyahTimerRef.current);
     setElimBanner(null);
+    setKillFeedToast(null);
     const leader = rankedSquads[0];
+    fireSyncFeedback(leader?.id || 'soul');
     setBooyahBanner({
       tag: leader?.tag || 'SOUL',
       name: leader?.name || 'Team Soul',
@@ -110,12 +192,27 @@ const LandingPage = () => {
   const handleResetDemo = () => {
     if (elimTimerRef.current) clearTimeout(elimTimerRef.current);
     if (booyahTimerRef.current) clearTimeout(booyahTimerRef.current);
+    if (killFeedTimerRef.current) clearTimeout(killFeedTimerRef.current);
+    if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
     setElimBanner(null);
     setBooyahBanner(null);
+    setKillFeedToast(null);
+    setLastUpdatedId(null);
     setSquads(INITIAL_DEMO_SQUADS);
   };
 
+  const handleCopyPreviewUrl = () => {
+    const sampleUrl = `${window.location.origin}/standings/cp-bgmi-finals-2026`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(sampleUrl).catch(() => {});
+    }
+    setCopiedUrl(true);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedUrl(false), 1800);
+  };
+
   const aliveSquadsCount = squads.filter((s) => !s.eliminated).length;
+  const currentPreset = SCORING_PRESETS[activePreset];
 
   return (
     <div className="landing-page">
@@ -123,35 +220,42 @@ const LandingPage = () => {
 
       {/* 1. Split-Screen "2-Second Clarity" Hero */}
       <section className="cp-hero" aria-labelledby="hero-heading">
-        <div className="cp-hero-bg-grid" aria-hidden="true" />
+        <div className="cp-hero-backdrop" aria-hidden="true">
+          <div className="cp-hero-bg-grid" />
+          <div className="cp-hero-spotlight" />
+        </div>
+
         <div className="cp-hero-container">
-          {/* Left Column */}
+          {/* Left Column: Staggered Editorial Entrance */}
           <div className="cp-hero-left">
-            <div className="cp-hero-pills" id="games">
-              <span className="cp-pill cp-pill-gold">BGMI</span>
+            <div className="cp-hero-pills cp-enter-deco" id="games">
+              <span className="cp-pill cp-pill-gold">
+                <span className="cp-pill-dot" aria-hidden="true" />
+                BGMI
+              </span>
               <span className="cp-pill cp-pill-crimson">FREE FIRE MAX</span>
               <span className="cp-pill cp-pill-dark">OBS 1080p 60FPS</span>
             </div>
 
-            <h1 id="hero-heading" className="cp-hero-title">
+            <h1 id="hero-heading" className="cp-hero-title cp-enter-lead">
               Live Tournament Leaderboards &amp; Kill Feeds — Without Game APIs.
             </h1>
 
-            <p className="cp-hero-sub">
+            <p className="cp-hero-sub cp-enter-support">
               Tap kills and eliminations on your phone or laptop control panel—CASTPULSE updates your live YouTube/OBS stream standings, Top-4 strip, and Booyah/WWCD animations in under 35ms.
             </p>
 
-            <div className="cp-hero-ctas">
+            <div className="cp-hero-ctas cp-enter-ctas">
               <Link to="/request-access" className="cp-btn cp-btn-gold">
                 <span>Request Studio Access</span>
-                <span aria-hidden="true">→</span>
+                <span className="cp-btn-arrow" aria-hidden="true">→</span>
               </Link>
               <Link to="/login" className="cp-btn cp-btn-glass">
                 Sign In to Control Desk
               </Link>
             </div>
 
-            <div className="cp-workflow-strip" aria-label="Workflow steps">
+            <div className="cp-workflow-strip cp-enter-strip" aria-label="3-Step Production Workflow">
               <div className="cp-workflow-step">
                 <span className="cp-wf-num">1.</span> Add Teams &amp; Logos
               </div>
@@ -167,14 +271,14 @@ const LandingPage = () => {
           </div>
 
           {/* Right Column: Interactive Operator Desk -> Live Stream Split Demo */}
-          <div className="cp-hero-right">
-            <div className="cp-split-demo" aria-label="Interactive broadcast demo">
-              {/* Mini Operator Desk */}
+          <div className="cp-hero-right cp-enter-stage">
+            <div className="cp-split-demo" aria-label="Interactive Operator Desk to Live Stream simulator">
+              {/* Top Half: Operator Control Console */}
               <div className="cp-demo-desk">
                 <div className="cp-demo-pane-head">
                   <div className="cp-demo-pane-title">
                     <span className="cp-pane-chip">OPERATOR DESK</span>
-                    <span className="cp-pane-hint">Tap to test live sync</span>
+                    <span className="cp-pane-hint">Tap controls below to drive stream HUD</span>
                   </div>
                   <button
                     type="button"
@@ -189,13 +293,22 @@ const LandingPage = () => {
                   {squads.map((sq) => (
                     <div
                       key={sq.id}
-                      className={`cp-desk-row ${sq.eliminated ? 'is-eliminated' : ''}`}
+                      className={`cp-desk-row ${sq.eliminated ? 'is-eliminated' : ''} ${lastUpdatedId === sq.id ? 'is-pinged' : ''}`}
                     >
                       <div className="cp-desk-team">
-                        <span className="cp-desk-tag">{sq.tag}</span>
-                        <span className="cp-desk-meta">
-                          {sq.kills} Kills · {sq.placementPts + sq.kills} Pts
+                        <span
+                          className="cp-desk-crest"
+                          style={{ background: sq.color }}
+                          aria-hidden="true"
+                        >
+                          {sq.short}
                         </span>
+                        <div className="cp-desk-team-copy">
+                          <span className="cp-desk-tag">{sq.tag}</span>
+                          <span className="cp-desk-meta">
+                            {sq.kills} Kills · {sq.placementPts + sq.kills} Pts
+                          </span>
+                        </div>
                       </div>
                       <div className="cp-desk-controls">
                         <button
@@ -226,36 +339,57 @@ const LandingPage = () => {
                     className="cp-booyah-trigger"
                     onClick={handleTriggerBooyah}
                   >
-                    Trigger Booyah / WWCD
+                    <span className="cp-booyah-star" aria-hidden="true">★</span>
+                    <span>Trigger Booyah / WWCD</span>
                   </button>
                 </div>
               </div>
 
-              {/* Sync Bridge */}
+              {/* Signal Sync Bridge */}
               <div className="cp-sync-bridge" aria-hidden="true">
                 <span className="cp-sync-line" />
-                <span className="cp-sync-badge">⚡ &lt;35ms LIVE SYNC</span>
+                <span
+                  key={syncSeq}
+                  className={`cp-sync-badge ${syncSeq > 0 ? 'is-pulsing' : ''}`}
+                >
+                  ⚡ &lt;35ms LIVE SYNC
+                </span>
                 <span className="cp-sync-line" />
               </div>
 
-              {/* Live Stream Frame */}
+              {/* Bottom Half: Simulated 16:9 Live OBS Stream Gameplay Viewport */}
               <div className="cp-demo-stream">
                 <div className="cp-stream-topbar">
                   <div className="cp-stream-live">
                     <span className="cp-rec-dot" />
                     <span>OBS STREAM OUTPUT · 1920x1080</span>
                   </div>
-                  <span className="cp-stream-alive">{aliveSquadsCount}/4 SQUADS ALIVE</span>
+                  <span className="cp-stream-alive">{aliveSquadsCount}/4 ALIVE</span>
                 </div>
 
                 <div className="cp-stream-canvas">
+                  {/* Atmospheric Arena Backdrop Graphics (Zone Circle & Viewfinder Brackets) */}
+                  <div className="cp-arena-radar" aria-hidden="true">
+                    <span className="cp-radar-ring" />
+                    <span className="cp-radar-core" />
+                  </div>
+
                   <div className="cp-stream-hud-top">
-                    <div className="cp-hud-match-badge">
-                      <span className="cp-hud-match-gold">MATCH 1</span>
-                      <span className="cp-hud-match-map">ERANGEL</span>
+                    <div className="cp-hud-left-stack">
+                      <div className="cp-hud-match-badge">
+                        <span className="cp-hud-match-gold">MATCH 1</span>
+                        <span className="cp-hud-match-map">ERANGEL</span>
+                      </div>
+
+                      {killFeedToast && (
+                        <div className="cp-stream-kill-pill" role="status">
+                          <span className="cp-kill-pill-dot" />
+                          <span>{killFeedToast}</span>
+                        </div>
+                      )}
                     </div>
 
-                    {/* Championship Gold & Royal Purple Standings Card */}
+                    {/* Championship Gold & Royal Purple GAME STANDINGS HUD */}
                     <div className="cp-hud-standings">
                       <div className="cp-hud-standings-head">
                         <span>GAME STANDINGS</span>
@@ -264,10 +398,17 @@ const LandingPage = () => {
                       {rankedSquads.map((sq, idx) => (
                         <div
                           key={sq.id}
-                          className={`cp-hud-row ${sq.eliminated ? 'is-dead' : ''} ${idx === 0 ? 'is-leader' : ''}`}
+                          className={`cp-hud-row ${sq.eliminated ? 'is-dead' : ''} ${idx === 0 ? 'is-leader' : ''} ${lastUpdatedId === sq.id ? 'is-row-flash' : ''}`}
                         >
                           <span className="cp-hud-rank">#{idx + 1}</span>
-                          <span className="cp-hud-tag">{sq.tag}</span>
+                          <div className="cp-hud-team-cell">
+                            <span
+                              className="cp-hud-swatch"
+                              style={{ background: sq.color }}
+                              aria-hidden="true"
+                            />
+                            <span className="cp-hud-tag">{sq.tag}</span>
+                          </div>
                           <div className="cp-hud-bars" aria-label={`${sq.aliveCount} of 4 alive`}>
                             {[0, 1, 2, 3].map((barIdx) => (
                               <span
@@ -284,7 +425,7 @@ const LandingPage = () => {
                     </div>
                   </div>
 
-                  {/* Squad Eliminated Banner */}
+                  {/* Elimination Banner */}
                   {elimBanner && (
                     <div className="cp-stream-elim-banner" role="status">
                       <div className="cp-elim-flag">TEAM ELIMINATED</div>
@@ -311,144 +452,200 @@ const LandingPage = () => {
         </div>
       </section>
 
-      {/* Section 1: How It Works in 3 Steps */}
+      {/* Section 1: How It Works in 3 Steps (Connected Broadcast Signal Timeline) */}
       <section id="how-it-works" className="cp-section cp-section-timeline" aria-labelledby="how-heading">
         <div className="cp-container">
-          <div className="cp-section-head">
+          <div className="cp-section-head cp-reveal">
             <span className="cp-eyebrow">3-Minute Onboarding</span>
             <h2 id="how-heading" className="cp-section-title">How It Works in 3 Steps</h2>
             <p className="cp-section-sub">
-              No screen-scraping bots, no fragile OCR, and zero game API approvals required.
+              Built cleanly for live tournament desks—no screen-scraping bots, zero fragile OCR, and zero game API waits.
             </p>
           </div>
 
-          <div className="cp-steps-grid">
-            <article className="cp-step-card">
-              <div className="cp-step-top">
-                <span className="cp-step-num">STEP 01</span>
-                <span className="cp-step-chip">Studio Designer</span>
-              </div>
-              <h3>Build Your Custom HUD</h3>
-              <p>
-                Pick from 5 pro themes or customize every color &amp; 9-point screen position in the Broadcast Template Studio.
-              </p>
-            </article>
+          <div className="cp-timeline-track cp-reveal">
+            <div className="cp-timeline-conduit" aria-hidden="true" />
+            <div className="cp-steps-grid">
+              <article className="cp-step-card">
+                <div className="cp-step-node">01</div>
+                <div className="cp-step-top">
+                  <span className="cp-step-num">TEMPLATE STUDIO</span>
+                  <span className="cp-step-chip">5 Pro Themes</span>
+                </div>
+                <h3>Build Your Custom HUD</h3>
+                <p>
+                  Pick from 5 pro themes or customize every color &amp; 9-point screen position in the Broadcast Template Studio.
+                </p>
+              </article>
 
-            <article className="cp-step-card">
-              <div className="cp-step-top">
-                <span className="cp-step-num">STEP 02</span>
-                <span className="cp-step-chip">1080p Alpha</span>
-              </div>
-              <h3>Add 1 Browser Source in OBS</h3>
-              <p>
-                Copy your unique 1920x1080 transparent URL into OBS Studio, Streamlabs, or vMix—zero plugins needed.
-              </p>
-            </article>
+              <article className="cp-step-card">
+                <div className="cp-step-node">02</div>
+                <div className="cp-step-top">
+                  <span className="cp-step-num">OBS / VMIX SOURCE</span>
+                  <span className="cp-step-chip">1080p Alpha</span>
+                </div>
+                <h3>Add 1 Browser Source in OBS</h3>
+                <p>
+                  Copy your unique 1920x1080 transparent URL into OBS Studio, Streamlabs, or vMix—zero plugins needed.
+                </p>
+              </article>
 
-            <article className="cp-step-card">
-              <div className="cp-step-top">
-                <span className="cp-step-num">STEP 03</span>
-                <span className="cp-step-chip">Crew Ready</span>
-              </div>
-              <h3>Multi-Operator Live Scoring</h3>
-              <p>
-                Assign 2–3 crew members to tap kills and eliminations simultaneously while CASTPULSE calculates WWCD/Booyah standings automatically.
-              </p>
-            </article>
+              <article className="cp-step-card">
+                <div className="cp-step-node">03</div>
+                <div className="cp-step-top">
+                  <span className="cp-step-num">CREW SYNC DESK</span>
+                  <span className="cp-step-chip">&lt;35ms Real-Time</span>
+                </div>
+                <h3>Multi-Operator Live Scoring</h3>
+                <p>
+                  Assign 2–3 crew members to tap kills and eliminations simultaneously while CASTPULSE calculates WWCD/Booyah standings automatically.
+                </p>
+              </article>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Section 2: Core Broadcast Capabilities (Asymmetric Feature Showcase) */}
+      {/* Section 2: Core Broadcast Capabilities (Asymmetric Showcase with Interactive Product UI Mockups) */}
       <section id="features" className="cp-section cp-section-features" aria-labelledby="cap-heading">
         <div className="cp-container">
-          <div className="cp-section-head">
+          <div className="cp-section-head cp-reveal">
             <span className="cp-eyebrow">Core Broadcast Capabilities</span>
-            <h2 id="cap-heading" className="cp-section-title">Engineered for Live Production Desks</h2>
+            <h2 id="cap-heading" className="cp-section-title">Designed Like a Broadcast Control Switcher</h2>
             <p className="cp-section-sub">
-              Every module mirrors the Championship Gold &amp; Royal Purple broadcast language teams expect on stream.
+              Every module outputs production-ready Championship Gold &amp; Royal Purple telemetry synced across every screen.
             </p>
           </div>
 
           <div className="cp-cap-grid">
-            {/* Card 1: Championship Standings HUD */}
-            <article className="cp-cap-card cp-cap-wide">
+            {/* Showcase 1 (Wide): Championship Gold & Royal Purple Standings */}
+            <article className="cp-cap-card cp-cap-wide cp-reveal">
               <div className="cp-cap-text">
                 <span className="cp-cap-tag">1080p HUD Engine</span>
                 <h3>Championship Gold &amp; Royal Purple Standings</h3>
                 <p>
-                  Crisp slanted alive bars (////), team crests, elimination dims, and row-by-row cascade entrances built specifically for battle royale livestreams.
+                  Authentic esports broadcast geometry with 4 slanted gold alive bars (////), squad crests, row-by-row cascade reveals, and instant elimination fading.
                 </p>
               </div>
               <div className="cp-cap-mockup cp-mock-hud" aria-hidden="true">
+                <div className="cp-mock-hud-head">
+                  <span>GAME STANDINGS</span>
+                  <span>MATCH 3 · ERANGEL</span>
+                </div>
                 <div className="cp-mock-row is-top">
-                  <span>#1</span>
+                  <span className="cp-mock-rank">#1</span>
                   <span className="cp-mock-name">SOUL</span>
                   <span className="cp-mock-slashes">
                     <i className="on" /><i className="on" /><i className="on" /><i className="on" />
                   </span>
-                  <span className="cp-mock-score">24 PTS</span>
+                  <span className="cp-mock-score">28 PTS</span>
                 </div>
                 <div className="cp-mock-row">
-                  <span>#2</span>
+                  <span className="cp-mock-rank">#2</span>
                   <span className="cp-mock-name">GODL</span>
                   <span className="cp-mock-slashes">
                     <i className="on" /><i className="on" /><i className="off" /><i className="off" />
                   </span>
-                  <span className="cp-mock-score">19 PTS</span>
+                  <span className="cp-mock-score">21 PTS</span>
+                </div>
+                <div className="cp-mock-row is-faded">
+                  <span className="cp-mock-rank">#3</span>
+                  <span className="cp-mock-name">TX</span>
+                  <span className="cp-mock-slashes">
+                    <i className="off" /><i className="off" /><i className="off" /><i className="off" />
+                  </span>
+                  <span className="cp-mock-score">14 PTS</span>
                 </div>
               </div>
             </article>
 
-            {/* Card 2: Multi-Match Points Engine */}
-            <article className="cp-cap-card">
+            {/* Showcase 2: Interactive Multi-Match Points Engine Preview */}
+            <article className="cp-cap-card cp-reveal">
               <div className="cp-cap-text">
                 <span className="cp-cap-tag">Scoring &amp; Audit</span>
                 <h3>Multi-Match Points Engine</h3>
                 <p>
-                  BGMI 10-pt &amp; Free Fire MAX 12-pt placement presets with automatic tie-breakers and a 1-click match audit table.
+                  BGMI 10-pt &amp; Free Fire MAX 12-pt auto-calculation with head-to-head kill tie-breakers and 1-click audit table.
                 </p>
               </div>
-              <div className="cp-cap-mockup cp-mock-points" aria-hidden="true">
-                <div className="cp-pts-pill">BGMI 10-PT</div>
-                <div className="cp-pts-pill">FF MAX 12-PT</div>
-                <div className="cp-pts-mini-table">
-                  <span>#1 +10/+12</span>
-                  <span>#2 +6/+9</span>
-                  <span>1 KILL = 1 PT</span>
+              <div className="cp-cap-mockup cp-mock-points">
+                <div className="cp-preset-tabs" role="tablist" aria-label="Game Scoring Presets">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activePreset === 'bgmi'}
+                    className={`cp-preset-tab ${activePreset === 'bgmi' ? 'is-active' : ''}`}
+                    onClick={() => setActivePreset('bgmi')}
+                  >
+                    BGMI 10-PT
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activePreset === 'freefire'}
+                    className={`cp-preset-tab ${activePreset === 'freefire' ? 'is-active' : ''}`}
+                    onClick={() => setActivePreset('freefire')}
+                  >
+                    FF MAX 12-PT
+                  </button>
+                </div>
+                <div className="cp-preset-table">
+                  {currentPreset.rows.map((r) => (
+                    <div key={r.pos} className="cp-preset-row">
+                      <span>{r.pos}</span>
+                      <strong>{r.pts}</strong>
+                    </div>
+                  ))}
                 </div>
               </div>
             </article>
 
-            {/* Card 3: Multi-Operator Crew Access */}
-            <article className="cp-cap-card">
+            {/* Showcase 3: Multi-Operator Crew Access */}
+            <article className="cp-cap-card cp-reveal">
               <div className="cp-cap-text">
                 <span className="cp-cap-tag">Production Crew</span>
                 <h3>Multi-Operator Crew Access</h3>
                 <p>
-                  Split live match duties across multiple devices with role-based locks for Kills, Eliminations, and Overlay layout toggles.
+                  Delegate live kill updates and eliminations across 2–3 crew devices while keeping HUD overlays and tournament deletion locked to the lead director.
                 </p>
               </div>
               <div className="cp-cap-mockup cp-mock-crew" aria-hidden="true">
-                <div className="cp-crew-chip on">Kills: Allowed</div>
-                <div className="cp-crew-chip on">Elims: Allowed</div>
-                <div className="cp-crew-chip locked">HUD Admin: Locked</div>
+                <div className="cp-crew-line">
+                  <span className="cp-crew-role">Scorer A (Mobile)</span>
+                  <span className="cp-crew-chip on">Kills · Elims</span>
+                </div>
+                <div className="cp-crew-line">
+                  <span className="cp-crew-role">Producer (OBS PC)</span>
+                  <span className="cp-crew-chip gold">HUD · Overlays</span>
+                </div>
+                <div className="cp-crew-line">
+                  <span className="cp-crew-role">Crew Member</span>
+                  <span className="cp-crew-chip locked">Delete Locked</span>
+                </div>
               </div>
             </article>
 
-            {/* Card 4: Shareable Public Standings Link */}
-            <article className="cp-cap-card cp-cap-wide">
+            {/* Showcase 4 (Wide): Shareable Public Standings Link */}
+            <article className="cp-cap-card cp-cap-wide cp-reveal">
               <div className="cp-cap-text">
-                <span className="cp-cap-tag">Community &amp; Players</span>
+                <span className="cp-cap-tag">Community &amp; Captains</span>
                 <h3>Shareable Public Standings Link</h3>
                 <p>
-                  Share a live mobile leaderboard link directly in WhatsApp captain groups and Discord announcements—players verify match-by-match points immediately after each game.
+                  Drop your public leaderboard link straight into WhatsApp captain groups and Discord announcements—players inspect match-by-match totals cleanly right from their phones.
                 </p>
               </div>
-              <div className="cp-cap-mockup cp-mock-url" aria-hidden="true">
-                <span className="cp-url-dot" />
-                <code>/standings/cp-bgmi-finals-2026</code>
-                <span className="cp-url-badge">LIVE</span>
+              <div className="cp-cap-mockup cp-mock-url">
+                <div className="cp-url-bar">
+                  <span className="cp-url-dot" aria-hidden="true" />
+                  <code>/standings/cp-bgmi-finals-2026</code>
+                </div>
+                <button
+                  type="button"
+                  className={`cp-copy-btn ${copiedUrl ? 'is-copied' : ''}`}
+                  onClick={handleCopyPreviewUrl}
+                >
+                  {copiedUrl ? 'Copied Sample URL' : 'Copy Link'}
+                </button>
               </div>
             </article>
           </div>
@@ -458,35 +655,44 @@ const LandingPage = () => {
       {/* Section 3: Built For Tournament Organizers & Production Houses */}
       <section className="cp-section cp-section-usecases" aria-labelledby="usecase-heading">
         <div className="cp-container">
-          <div className="cp-section-head">
-            <span className="cp-eyebrow">Built For Production</span>
+          <div className="cp-section-head cp-reveal">
+            <span className="cp-eyebrow">Built For Organizers</span>
             <h2 id="usecase-heading" className="cp-section-title">
-              From College Fest Stages to Pro Scrim Rooms
+              Built For Every Competitive Production Scale
             </h2>
           </div>
 
-          <div className="cp-usecase-grid">
+          <div className="cp-usecase-grid cp-reveal">
             <article className="cp-usecase-card">
-              <div className="cp-uc-badge">Campus</div>
+              <div className="cp-uc-top">
+                <span className="cp-uc-badge">01 · Campus</span>
+                <span className="cp-uc-spec">16 Squads · Fast Setup</span>
+              </div>
               <h3>Campus &amp; College Esports Clubs</h3>
               <p>
-                Set up full 16-squad brackets with college emblems and run polished YouTube streams right from campus lab laptops.
+                Configure full lobby rosters with team logos and deliver crisp college championship broadcasts from a single laptop and observer phone.
               </p>
             </article>
 
-            <article className="cp-usecase-card">
-              <div className="cp-uc-badge cp-uc-gold">Daily Custom</div>
+            <article className="cp-usecase-card cp-uc-featured">
+              <div className="cp-uc-top">
+                <span className="cp-uc-badge cp-uc-gold">02 · Daily Scrims</span>
+                <span className="cp-uc-spec">Multi-Match Auto Roll</span>
+              </div>
               <h3>Scrims &amp; Daily Custom Room Organizers</h3>
               <p>
-                Roll between Erangel, Miramar, and Bermuda matches in seconds while crew operators score straight from their phones.
+                Switch between Erangel, Miramar, and Bermuda matches effortlessly while co-hosts update kills live and players verify overall points right away.
               </p>
             </article>
 
             <article className="cp-usecase-card">
-              <div className="cp-uc-badge cp-uc-purple">Broadcast Studio</div>
+              <div className="cp-uc-top">
+                <span className="cp-uc-badge cp-uc-purple">03 · Production House</span>
+                <span className="cp-uc-spec">1080p60 OBS &amp; vMix</span>
+              </div>
               <h3>LAN &amp; Invitational Broadcast Studios</h3>
               <p>
-                Deliver frame-accurate Top-4 strips, sponsor rotations, MVP callouts, and Championship Overall Standings boards over OBS &amp; vMix.
+                Run synchronized Top-4 battle strips, sponsor banners, elimination stingers, and animated podium overall standings across studio control rigs.
               </p>
             </article>
           </div>
@@ -496,9 +702,9 @@ const LandingPage = () => {
       {/* Section 4: Final Conversion Banner */}
       <section className="cp-section cp-section-cta" aria-labelledby="cta-heading">
         <div className="cp-container">
-          <div className="cp-final-banner">
+          <div className="cp-final-banner cp-reveal">
             <div className="cp-banner-copy">
-              <span className="cp-banner-kicker">READY TO GO LIVE</span>
+              <span className="cp-banner-kicker">BROADCAST STUDIO ACCESS</span>
               <h2 id="cta-heading">Ready to Upgrade Your Tournament Stream?</h2>
               <p>
                 Request your verified organizer pass or launch an active tournament directly from your Broadcast Control Desk.

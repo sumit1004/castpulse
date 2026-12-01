@@ -9,12 +9,12 @@
 | Check Suite | Command Executed | Outcome | Metrics |
 | :--- | :--- | :---: | :--- |
 | **Server JS Syntax Check** | `Get-ChildItem -Path server -Filter *.js -Recurse ... \| node --check` | **PASS** | `0` syntax errors across all server modules |
-| **Client Production Build** | `npm --prefix client run build` | **PASS** | `163` modules built in `1.20s`; `0` `.map` files; `0` `localhost:3001` strings |
-| **Security & Integration Suite** | `node --test --test-force-exit server/tests/securityAndIntegration.test.js` | **PASS** | **13 / 13 passed (`0` failed, `0` skipped)** in `11,144.87 ms` against isolated `broadcast_saas_qa_test` DB |
+| **Client Production Build** | `npm --prefix client run build` | **PASS** | `164` modules built in `4.11s` (`index-DGnNqZRJ.js` `311.53 kB` / `100.62 kB` gzip; `index-CXPJ20U1.css` `51.38 kB` / `10.25 kB` gzip); `0` `.map` files; `0` `localhost:3001` strings |
+| **Security & Integration Suite** | `node --test --test-force-exit server/tests/securityAndIntegration.test.js` | **PASS** | **13 / 13 passed (`0` failed, `0` skipped)** against isolated `broadcast_saas_qa_test` DB |
 | **Backup & Restore Parity** | `node server/scripts/backupDb.js` + `--restore --target-db broadcast_saas_restore_test` | **PASS** | 8 / 8 tables restored with 100% row count match + SHA-256 checksum verification |
 | **Server Dependency Audit** | `npm --prefix server audit --json` | **PASS** | `0` vulnerabilities across `142` dependencies |
 | **Client Dependency Audit** | `npm --prefix client audit --json` | **PARTIAL** | `4` advisories (`1` high dev-only `vite`, `3` moderate `esbuild`/`react-router-dom`) across `145` dependencies |
-| **Headless Lighthouse / Playwright E2E** | Not run (CLI / browser automation not installed) | **NOT TESTED** | Deferred to manual browser check / post-deploy verification |
+| **Live Browser / DevTools Visual Check** | `chrome_devtools` via browser subagent (`1440x900` & `360x740`) | **BLOCKED (Not Active)** | Chrome remote debugging (`DevToolsActivePort`) not enabled on host; Lighthouse CLI not installed |
 | **Live Email Dispatch (Resend API)** | Intentionally cleared `RESEND_API_KEY` during QA tests | **NOT TESTED** | Requires live domain-verified key in production smoke test |
 
 ---

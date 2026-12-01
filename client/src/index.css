@@ -227,6 +227,7 @@ html {
   scroll-behavior: smooth;
   max-width: 100%;
   overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
 }
 
 @media (prefers-reduced-motion: reduce) {

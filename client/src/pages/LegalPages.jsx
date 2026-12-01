@@ -230,6 +230,27 @@ export const ObsGuidePage = () => (
           </p>
         </div>
       </div>
+
+      <div className="obs-props-mockup" aria-label="Recommended OBS Browser Source properties">
+        <div className="obs-props-bar">
+          <span>OBS Properties · CASTPULSE Live HUD</span>
+          <span>ALPHA READY</span>
+        </div>
+        <div className="obs-props-body">
+          <div className="obs-prop-cell">
+            <span>URL Path</span>
+            <strong>/overlay/live/&lt;key&gt;?obs=true</strong>
+          </div>
+          <div className="obs-prop-cell">
+            <span>Canvas Size</span>
+            <strong>1920 × 1080 px</strong>
+          </div>
+          <div className="obs-prop-cell">
+            <span>Frame Rate</span>
+            <strong>60 FPS · Use custom FPS</strong>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section className="legal-section">

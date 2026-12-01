@@ -1,30 +1,35 @@
-import React, { useEffect } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SocketProvider } from './context/SocketContext';
 import LandingPage from './pages/LandingPage';
-import AuthPages from './pages/AuthPages';
-import RequestAccess from './pages/RequestAccess';
-import ForgotPassword from './pages/ForgotPassword';
-import ResetPassword from './pages/ResetPassword';
-import AdminDashboard from './pages/AdminDashboard';
-import DashboardLayout from './components/DashboardLayout';
-import DashboardOverview from './pages/DashboardOverview';
-import OrgProfile from './pages/OrgProfile';
-import TemplateBuilder from './pages/TemplateBuilder';
-import CreateTournament from './pages/CreateTournament';
-import TournamentHub from './pages/TournamentHub';
-import ControlPanel from './pages/ControlPanel';
-import ObsOverlay from './pages/ObsOverlay';
-import OverlayStandingsPage from './pages/OverlayStandingsPage';
-import PublicStandings from './pages/PublicStandings';
 import NotFound from './pages/NotFound';
-import {
-  TermsPage,
-  PrivacyPage,
-  RefundPolicyPage,
-  ObsGuidePage,
-} from './pages/LegalPages';
+
+const AuthPages = lazy(() => import('./pages/AuthPages'));
+const RequestAccess = lazy(() => import('./pages/RequestAccess'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
+const ResetPassword = lazy(() => import('./pages/ResetPassword'));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
+const DashboardLayout = lazy(() => import('./components/DashboardLayout'));
+const DashboardOverview = lazy(() => import('./pages/DashboardOverview'));
+const OrgProfile = lazy(() => import('./pages/OrgProfile'));
+const TemplateBuilder = lazy(() => import('./pages/TemplateBuilder'));
+const CreateTournament = lazy(() => import('./pages/CreateTournament'));
+const TournamentHub = lazy(() => import('./pages/TournamentHub'));
+const ControlPanel = lazy(() => import('./pages/ControlPanel'));
+const ObsOverlay = lazy(() => import('./pages/ObsOverlay'));
+const OverlayStandingsPage = lazy(() => import('./pages/OverlayStandingsPage'));
+const PublicStandings = lazy(() => import('./pages/PublicStandings'));
+const TermsPage = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.TermsPage })));
+const PrivacyPage = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.PrivacyPage })));
+const RefundPolicyPage = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.RefundPolicyPage })));
+const ObsGuidePage = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.ObsGuidePage })));
+
+const RouteFallback = () => (
+  <div className="flex items-center justify-center min-h-screen" style={{ background: '#07080d' }}>
+    <div className="spinner-lg" aria-label="Loading view"></div>
+  </div>
+);
 
 const RouteSeoManager = () => {
   const { pathname } = useLocation();
@@ -120,7 +125,8 @@ const PublicRoute = ({ children }) => {
 const AppRoutes = () => (
   <>
     <RouteSeoManager />
-    <Routes>
+    <Suspense fallback={<RouteFallback />}>
+      <Routes>
       {/* Public Routes */}
       <Route path="/" element={<LandingPage />} />
       <Route path="/terms" element={<TermsPage />} />
@@ -184,7 +190,8 @@ const AppRoutes = () => (
 
       {/* Proper 404 Handling */}
       <Route path="*" element={<NotFound />} />
-    </Routes>
+      </Routes>
+    </Suspense>
   </>
 );
 

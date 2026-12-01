@@ -6,15 +6,16 @@
 
 ## 1. Production Bundle Metrics (`npm --prefix client run build`)
 
-- **Modules Transformed:** `163`
-- **Build Time:** `1.20s`
+- **Modules Transformed:** `164` (route-level code splitting via `React.lazy` + `<Suspense>` in `client/src/App.jsx`)
+- **Build Time:** `4.11s`
 - **Source Maps Generated:** `0` (`build.sourcemap: false` in `client/vite.config.js`)
 
 | Artifact (`client/dist/`) | Raw Size | Gzip Size | Assessment |
 | :--- | :---: | :---: | :--- |
-| `index.html` | `1.46 kB` (`1,466 B`) | `0.70 kB` | Optimal (`Cache-Control: no-cache` in `.htaccess`) |
-| `assets/index-CKrIoqNF.css` | `141.59 kB` (`141,588 B`) | `24.44 kB` | Good (Pure Vanilla CSS, gzips cleanly at 83% reduction) |
-| `assets/index-mG2u8OMH.js` | `496.24 kB` (`496,469 B`) | `142.68 kB` | Acceptable (<150 kB gzipped), near Vite's 500 kB raw chunk threshold |
+| `index.html` | `1.46 kB` | `0.69 kB` | Optimal (`Cache-Control: no-cache` in `.htaccess`) |
+| `assets/index-CXPJ20U1.css` (Entry CSS) | `51.38 kB` | `10.25 kB` | Fast initial CSS (`60%` smaller than unsplit bundle) |
+| `assets/index-DGnNqZRJ.js` (Entry JS) | `311.53 kB` | `100.62 kB` | Fast initial JS (`0` chunks exceed Vite's `500 kB` threshold) |
+| Lazy Studio/Admin Chunks (`ControlPanel`, `TemplateBuilder`, `OrgProfile`, `AdminDashboard`, `LegalPages`, etc.) | `0.36 kB–30.21 kB` each | `0.25 kB–7.75 kB` each | Loaded strictly on navigation to those routes |
 | `favicon.svg` | `1,857 B` | — | Lightweight inline vector icon |
 
 ---
@@ -31,4 +32,4 @@
 ## 3. Unmeasured / Deferred Performance Items
 
 - **Google Lighthouse CLI:** `NOT TESTED` (Lighthouse CLI is not installed in the workspace environment). Must be measured manually in Chrome DevTools against the live MilesWeb HTTPS URL.
-- **Route-Level Code Splitting:** Currently uses eager imports in `client/src/App.jsx` (`142.68 kB` gzipped / `496.24 kB` raw total JS). Because JS is just below 500 kB raw, converting heavy studio/admin routes (`TemplateBuilder`, `ControlPanel`, `AdminDashboard`) to `React.lazy` + `<Suspense>` is recommended for the next release.
+- **Route-Level Code Splitting:** **IMPLEMENTED** in `client/src/App.jsx` via `React.lazy` + `<Suspense>` (keeping `LandingPage` eager for fast initial paint while deferring heavy studio/admin routes into on-demand chunks).

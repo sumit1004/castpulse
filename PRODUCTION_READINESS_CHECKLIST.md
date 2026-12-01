@@ -14,11 +14,11 @@
 | **HTTP Hardening** | Helmet CSP/HSTS/Permissions-Policy, strict CORS, rate limits, `X-Robots-Tag` | **PASS** | Verified against live server headers (`429`, `403`, `404`) |
 | **Database Integrity** | `ONLY_FULL_GROUP_BY` fix, transactional grants/matches, cPanel pool logic | **PASS** | Verified on live MySQL 8.0 |
 | **Backup & Restore** | Portable SQL backup + `.sha256` + full 8-table restore parity | **PASS** | Verified against `broadcast_saas_restore_test` |
-| **Frontend Build** | Zero errors, `0` source maps, `0` hardcoded `localhost:3001`, `.htaccess`/SEO | **PASS** | Built `client/dist/` (`163` modules, `1.20s`), `sitemap.xml` updated |
-| **Landing & Legal UI** | Mobile sticky navbar (`360px`+), split demo, `/terms`, `/privacy`, `/refund-policy`, `/obs-guide` | **PASS (Build/HTTP)** | Built & verified HTTP `200`; live touch visual check deferred to browser/device |
+| **Frontend Build** | Zero errors, `0` source maps, `0` hardcoded `localhost:3001`, `.htaccess`/SEO | **PASS** | Built `client/dist/` (`164` modules, route-split `311.53 kB` entry JS, `4.11s`), `sitemap.xml` updated |
+| **Landing & Legal UI** | Mobile sticky navbar (`360px`+), split demo, `/terms`, `/privacy`, `/refund-policy`, `/obs-guide` | **PASS (Build/HTTP)** | Built & verified HTTP `200`; live browser check blocked by inactive `DevToolsActivePort` |
 | **Dependencies** | Server production audit (`0` vulns); Client audit (`4` moderate/high dev/router) | **PARTIAL** | Dev `vite`/`esbuild` not shipped; `react-router-dom` v7 deferred |
 | **Email Dispatch (Resend)** | Domain DNS verified + live production email send smoke test | **NOT TESTED** | Intentionally disabled in local tests (`RESEND_API_KEY=''`) |
-| **Browser E2E & Lighthouse** | Playwright/Lighthouse audit & physical Samsung Galaxy A03s visual verification | **NOT TESTED** | CLI/browser automation not installed locally |
+| **Browser E2E & Lighthouse** | `chrome_devtools` visual inspection (`1440x900` & `360x740`), Lighthouse CLI & Galaxy A03s hardware check | **BLOCKED / NOT TESTED** | Chrome remote debugging inactive locally (`DevToolsActivePort` missing); Lighthouse CLI not installed |
 | **MilesWeb Hosting Setup** | Verify Node.js Selector availability, HTTPS/AutoSSL, `0600 .env`, PM/Passenger | **BLOCKED (Deploy-Time)** | Must be verified on live MilesWeb account during upload |
 
 ---
