@@ -1,0 +1,934 @@
+/* ==========================================================================
+   OverlayRenderer - True 1920x1080 Broadcast HUD & Directional Animations
+   ========================================================================== */
+
+.overlay-scale-viewport {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+
+.overlay-scale-viewport.is-live-obs {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  background: transparent !important;
+  pointer-events: none;
+}
+
+.overlay-canvas-1920 {
+  position: absolute;
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  transform-origin: top left;
+  background: transparent;
+  font-family: 'Rajdhani', 'Inter', sans-serif;
+}
+
+.overlay-canvas-1920.is-live-obs {
+  background: transparent !important;
+  pointer-events: none;
+}
+
+/* Studio Safe Zones */
+.ov-safe-zones {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.ov-safe-action {
+  position: absolute;
+  inset: 28px;
+  border: 1px dashed rgba(255, 208, 0, 0.35);
+}
+
+.ov-safe-title {
+  position: absolute;
+  inset: 54px 96px;
+  border: 1px dashed rgba(255, 255, 255, 0.2);
+}
+
+/* Shared Outer Positioning Wrapper */
+.ov-widget {
+  position: absolute;
+  transform-origin: top left;
+  z-index: 10;
+}
+
+.ov-widget.is-editable {
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.ov-widget.is-editable:active {
+  cursor: grabbing;
+}
+
+.ov-widget.is-selected {
+  outline: 2px solid #ffd000;
+  outline-offset: 4px;
+}
+
+/* ==========================================================================
+   Directional Show / Hide Broadcast Transitions
+   ========================================================================== */
+.top-left-widget,
+.telemetry-bar-widget,
+.leaderboard-widget,
+.match-ribbon-widget,
+.bottom-left-widget,
+.extra-graphic-item {
+  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.38s ease;
+  will-change: transform, opacity;
+}
+
+/* Top-Right Live Match Telemetry Bar */
+.telemetry-bar-widget.hud-visible {
+  transform: translateX(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.telemetry-bar-widget.hud-hidden {
+  transform: translateX(calc(100% + 60px));
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ov-telemetry-bar {
+  display: inline-flex;
+  align-items: center;
+  background: linear-gradient(90deg, var(--ov-row-bg, rgba(35, 20, 89, 0.96)) 0%, var(--ov-row-bg-dark, rgba(22, 13, 56, 0.98)) 100%);
+  border: 1px solid var(--ov-border-accent, rgba(255, 208, 0, 0.38));
+  transform: skewX(-12deg);
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.ov-tele-segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--ov-text, #ffffff);
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 700;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.ov-tele-segment > * {
+  transform: skewX(12deg);
+}
+
+.ov-tele-segment:first-child {
+  border-left: none;
+}
+
+.ov-tele-timer {
+  background: var(--ov-accent, #ffd000);
+  color: var(--ov-accent-text, #110c00);
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 800;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-tele-num {
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 800;
+  font-size: 15px;
+  color: var(--ov-accent, #ffd000);
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-tele-label {
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  color: #e2e8f0;
+}
+
+/* 1. Top-Left Tournament Pill (Slide Left In / Out) */
+.top-left-widget.hud-visible {
+  transform: translateX(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.top-left-widget.hud-hidden {
+  transform: translateX(calc(-100% - 60px));
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+.ov-tournament-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 18px;
+  background: linear-gradient(90deg, var(--ov-row-bg, rgba(35, 20, 89, 0.96)) 0%, var(--ov-row-bg-dark, rgba(25, 15, 66, 0.92)) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-left: 4px solid var(--ov-accent, #ffd000);
+}
+
+.ov-pill-title {
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 800;
+  font-size: 16px;
+  letter-spacing: 0.6px;
+  color: var(--ov-text, #ffffff);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ov-pill-divider {
+  width: 1px;
+  height: 14px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.ov-pill-game {
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 700;
+  font-size: 12px;
+  color: var(--ov-accent, #ffd000);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* 2. Right-Side GAME STANDINGS Leaderboard (Row-by-Row Cascade) */
+.ov-leaderboard,
+.leaderboard-widget {
+  display: flex;
+  flex-direction: column;
+  height: auto !important;
+  min-height: 200px;
+  overflow: visible !important;
+  z-index: 20;
+}
+
+.leaderboard-widget.hud-visible {
+  pointer-events: auto;
+}
+
+.leaderboard-widget.hud-hidden {
+  pointer-events: none;
+}
+
+/* Unified Compact Header Bar */
+.ov-gs-header {
+  display: flex;
+  align-items: stretch;
+  height: 28px;
+  margin-bottom: 5px;
+  transition: transform 0.38s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.32s ease;
+}
+
+.leaderboard-widget.hud-visible .ov-gs-header {
+  transform: translateX(0);
+  opacity: 1;
+  transition-delay: 0ms;
+}
+
+.leaderboard-widget.hud-hidden .ov-gs-header {
+  transform: translateX(120%);
+  opacity: 0;
+  transition-delay: 140ms;
+}
+
+.ov-gs-title-plate {
+  width: 62%;
+  background: var(--ov-accent, #ffd000);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+}
+
+.ov-gs-title-plate span {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  color: var(--ov-accent-text, #110c00);
+  text-transform: uppercase;
+}
+
+.ov-gs-cols-plate {
+  width: 38%;
+  background: rgba(12, 14, 22, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding-right: 10px;
+}
+
+.ov-gs-col-lbl {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffffff;
+  width: 34px;
+  text-align: center;
+}
+
+.ov-gs-col-spacer {
+  width: 34px;
+}
+
+.ov-lb-rows,
+.leaderboard-body {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Two-Tone Angled Broadcast Team Rows with Cascade */
+.ov-lb-row,
+.standings-row {
+  display: flex;
+  align-items: stretch;
+  height: 32px;
+  margin-bottom: 4px;
+  transition: transform 0.38s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.32s ease, filter 0.3s ease;
+  will-change: transform, opacity;
+}
+
+.leaderboard-widget.hud-visible .standings-row {
+  transform: translateX(0);
+  opacity: 1;
+  transition-delay: calc(var(--row-index, 0) * 38ms);
+}
+
+.leaderboard-widget.hud-visible .standings-row.is-eliminated {
+  opacity: 0.48;
+  filter: grayscale(0.65);
+}
+
+.leaderboard-widget.hud-hidden .standings-row {
+  transform: translateX(120%);
+  opacity: 0;
+  transition-delay: calc(var(--row-index, 0) * 28ms);
+}
+
+.ov-gs-left-crest {
+  width: 82px;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #ffffff 0%, #e2e8f0 100%);
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px 0 11px;
+  margin-right: -4px;
+  z-index: 2;
+}
+
+.ov-gs-left-crest.is-first {
+  background: linear-gradient(135deg, #fffbeb 0%, #fde68a 100%);
+}
+
+.ov-gs-rank {
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 800;
+  font-size: 14px;
+  color: #0f172a;
+}
+
+.ov-gs-right-data {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 12px;
+  background: linear-gradient(90deg, var(--ov-row-bg, rgba(46, 28, 107, 0.95)) 0%, var(--ov-row-bg-dark, rgba(22, 13, 56, 0.97)) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-left: none;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+}
+
+.ov-stat-sep {
+  width: 1px;
+  height: 14px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.ov-team-logo-wrap {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.ov-team-logo-img {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+}
+
+.ov-team-logo-fallback {
+  width: 22px;
+  height: 22px;
+  border-radius: 3px;
+  background: #0f172a;
+  color: #ffffff;
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 700;
+  font-size: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ov-team-tag {
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 800;
+  font-size: 16px;
+  color: var(--ov-text, #ffffff);
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ov-stats-cell {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-right: 10px;
+  flex-shrink: 0;
+}
+
+.ov-stat-num {
+  width: 34px;
+  text-align: center;
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--ov-text, #ffffff);
+}
+
+.ov-stat-pts {
+  color: var(--ov-accent, #ffd000);
+}
+
+/* 4 Slanted Alive Status Bars */
+.ov-alive-bars {
+  display: flex;
+  align-items: center;
+  margin-left: 2px;
+}
+
+.ov-alive-bar {
+  width: 5px;
+  height: 18px;
+  transform: skewX(-18deg);
+  margin-left: 3px;
+}
+
+.ov-alive-bar.is-alive {
+  background: var(--ov-alive, #ffd000);
+}
+
+.ov-alive-bar.is-dead {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+/* 3. Bottom-Right Match Stage Ribbon (Slide Down-Right / Diagonal Pop) */
+.ov-match-ribbon-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.match-ribbon-widget.hud-visible {
+  transform: translate(0, 0) scale(1);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.match-ribbon-widget.hud-hidden {
+  transform: translate(80px, 120px) scale(0.92);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ov-org-emblem {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.75));
+  margin-bottom: -6px;
+  z-index: 2;
+}
+
+.ov-org-emblem-fallback {
+  width: 72px;
+  height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.75));
+  margin-bottom: -6px;
+  z-index: 2;
+}
+
+.ov-dual-ribbon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: skewX(-14deg);
+}
+
+.ov-ribbon-gold {
+  background: var(--ov-accent, #ffd000);
+  color: var(--ov-accent-text, #110c00);
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 900;
+  font-size: 16px;
+  padding: 3px 24px;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ov-ribbon-purple {
+  background: var(--ov-row-bg-dark, #231459);
+  border: 1px solid var(--ov-border-accent, rgba(255, 208, 0, 0.4));
+  color: var(--ov-text, #ffffff);
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 700;
+  font-size: 11px;
+  padding: 2px 18px;
+  margin-top: -2px;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* 4. Top-Center 4-Squad Strip Widget (Slide Down / Slide Up) */
+.top4-widget {
+  display: flex;
+  flex-direction: row;
+  gap: 10px;
+  transform-origin: top center;
+  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.35s ease;
+  will-change: transform, opacity;
+}
+
+.top4-widget.hud-visible {
+  transform: translate(-50%, 0) scale(var(--widget-scale, 1));
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.top4-widget.hud-hidden {
+  transform: translate(-50%, -130%) scale(var(--widget-scale, 1));
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ov-top4-card {
+  background: linear-gradient(135deg, var(--ov-row-bg, rgba(46, 28, 107, 0.94)), var(--ov-row-bg-dark, rgba(20, 12, 52, 0.96)));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-top: 2px solid var(--ov-accent, #ffd000);
+  transform: skewX(-8deg);
+  padding: 8px 16px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+
+.ov-top4-card-inner {
+  transform: skewX(8deg);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ov-top4-logo-wrap {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ov-top4-logo {
+  width: 38px;
+  height: 38px;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.65));
+}
+
+.ov-top4-logo-fallback {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(255, 208, 0, 0.16);
+  border: 1px solid rgba(255, 208, 0, 0.5);
+  color: #ffd000;
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 800;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ov-top4-alive-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.ov-top4-alive-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 700;
+  font-size: 11px;
+  color: var(--ov-accent, #ffd000);
+}
+
+.ov-top4-pts-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1;
+  padding-left: 4px;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.ov-top4-pts-val {
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 800;
+  font-size: 20px;
+  color: var(--ov-accent, #ffd000);
+}
+
+.ov-top4-pts-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  font-weight: 700;
+  color: #cbd5e1;
+  letter-spacing: 0.4px;
+}
+
+/* 5. Custom Extra Images (Zoom-Fade) */
+.ov-extra-image-wrap {
+  pointer-events: auto;
+}
+
+.extra-graphic-item.hud-visible {
+  transform: scale(1);
+  opacity: var(--item-opacity, 1);
+  pointer-events: auto;
+}
+
+.extra-graphic-item.hud-hidden {
+  transform: scale(0.88);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ov-extra-image {
+  width: 100%;
+  height: auto;
+  display: block;
+  object-fit: contain;
+}
+
+/* 6. Cinematic Elimination Pop-Up Banner */
+.ov-elim-banner {
+  position: absolute;
+  top: 42px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(90deg, rgba(53, 33, 122, 0.96) 0%, rgba(25, 15, 66, 0.98) 100%);
+  border: 1px solid rgba(255, 208, 0, 0.55);
+  padding: 14px 32px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  z-index: 100;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+  animation: elimFadeIn 3.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes elimFadeIn {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -14px) scale(0.94);
+    filter: blur(4px);
+  }
+  15% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+    filter: blur(0);
+  }
+  85% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -10px) scale(0.97);
+    filter: blur(0);
+  }
+}
+
+.ov-elim-accent {
+  width: 5px;
+  height: 44px;
+  background: #ffd000;
+}
+
+.ov-elim-logo {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+}
+
+.ov-elim-logo-fallback {
+  width: 42px;
+  height: 42px;
+  border-radius: 6px;
+  background: rgba(255, 208, 0, 0.16);
+  border: 1px solid rgba(255, 208, 0, 0.5);
+  color: #ffd000;
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 800;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ov-elim-label {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: #ffd000;
+}
+
+.ov-elim-team {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 25px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.ov-elim-rank {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 28px;
+  font-weight: 700;
+  color: #ffd000;
+}
+
+/* 7. Clean Minimal Champion Reveal + Full-Screen Animated Victory Typography */
+.ov-champion-stage {
+  position: absolute;
+  inset: 0;
+  width: 1920px;
+  height: 1080px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 300;
+  pointer-events: none;
+  animation:
+    championEntrance 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards,
+    championExit 0.45s ease-in 3.35s forwards;
+}
+
+@keyframes championEntrance {
+  0% {
+    opacity: 0;
+    transform: scale(1.18);
+    filter: brightness(1.8) blur(8px);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(0.98);
+    filter: brightness(1.08) blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: brightness(1);
+  }
+}
+
+@keyframes championExit {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.06);
+    filter: blur(6px);
+  }
+}
+
+/* Full-Viewport Animated Background Victory Typography */
+.ov-champ-victory-bg {
+  position: absolute;
+  inset: 0;
+  width: 1920px;
+  height: 1080px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.ov-champ-victory-text {
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 900;
+  font-style: italic;
+  text-transform: uppercase;
+  text-align: center;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.34) 0%,
+    var(--ov-accent, #ffd000) 55%,
+    rgba(255, 160, 0, 0.25) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-stroke: 3px var(--ov-accent, #ffd000);
+  opacity: 0.36;
+  filter: drop-shadow(0 0 36px var(--ov-accent, #ffd000));
+  white-space: nowrap;
+  animation: victoryTextPulse 1.9s ease-in-out infinite;
+}
+
+.ov-champ-vt-ff {
+  font-size: 260px;
+  line-height: 0.9;
+  letter-spacing: 14px;
+}
+
+.ov-champ-vt-bgmi {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 155px;
+  line-height: 0.95;
+  letter-spacing: 8px;
+}
+
+@keyframes victoryTextPulse {
+  0% {
+    transform: scale(0.95) skewX(-6deg);
+    filter: drop-shadow(0 0 28px var(--ov-accent, #ffd000)) brightness(0.95);
+    letter-spacing: 10px;
+  }
+  50% {
+    transform: scale(1.06) skewX(-6deg);
+    filter: drop-shadow(0 0 54px var(--ov-accent, #ffd000)) brightness(1.32);
+    letter-spacing: 16px;
+  }
+  100% {
+    transform: scale(1.0) skewX(-6deg);
+    filter: drop-shadow(0 0 34px var(--ov-accent, #ffd000)) brightness(1.05);
+    letter-spacing: 12px;
+  }
+}
+
+/* Floating Hero Elements (Logo, Ribbon, Team Name only) */
+.ov-champ-floating-core {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+}
+
+.ov-champ-logo-wrap {
+  width: 150px;
+  height: 150px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: champLogoPop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) 0.12s both;
+}
+
+@keyframes champLogoPop {
+  0% {
+    opacity: 0;
+    transform: scale(0);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.14);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.ov-champ-logo-img {
+  width: 150px;
+  height: 150px;
+  object-fit: contain;
+  filter: drop-shadow(0 10px 28px rgba(0, 0, 0, 0.85));
+}
+
+.ov-champ-logo-monogram {
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 900;
+  font-size: 52px;
+  color: var(--ov-accent, #ffd000);
+  letter-spacing: 2px;
+  filter: drop-shadow(0 10px 28px rgba(0, 0, 0, 0.85));
+}
+
+.ov-champ-ribbon {
+  background: var(--ov-accent, #ffd000);
+  transform: skewX(-14deg);
+  padding: 6px 32px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+}
+
+.ov-champ-ribbon span {
+  display: inline-block;
+  transform: skewX(14deg);
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 900;
+  font-style: italic;
+  font-size: 17px;
+  letter-spacing: 3px;
+  color: var(--ov-accent-text, #110c00);
+}
+
+.ov-champ-team-name {
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 900;
+  font-size: 66px;
+  line-height: 1;
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  color: #ffffff;
+  text-shadow: 0 6px 28px rgba(0, 0, 0, 0.95);
+}

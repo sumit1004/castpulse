@@ -1,0 +1,25 @@
+{
+  "name": "broadcast-saas-server",
+  "version": "1.0.0",
+  "description": "Backend for Live Esports Broadcast & Overlay SaaS Platform",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch index.js",
+    "start": "node index.js",
+    "migrate:admin": "node scripts/migrateAdmin.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.3.1",
+    "express": "^4.18.2",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^1.4.5-lts.1",
+    "mysql2": "^3.6.5",
+    "resend": "^6.41.0",
+    "socket.io": "^4.7.2"
+  }
+}

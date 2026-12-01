@@ -1,0 +1,80 @@
+/* ==========================================================================
+   OBS Live Overlay Root - Smart Transparent OBS vs Dark Studio Test Backdrop
+   ========================================================================== */
+
+html.obs-transparent-mode,
+body.obs-transparent-mode,
+body.obs-transparent-mode #root {
+  background: transparent !important;
+  background-color: rgba(0, 0, 0, 0) !important;
+  background-image: none !important;
+  overflow: hidden !important;
+}
+
+.obs-overlay-root {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.obs-overlay-root.is-transparent {
+  background: transparent !important;
+  background-color: rgba(0, 0, 0, 0) !important;
+  pointer-events: none;
+}
+
+.obs-overlay-root.is-dark-test {
+  background-color: #090a0f;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+.obs-bg-toggle-pill {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  max-width: 92vw;
+  white-space: nowrap;
+  background: rgba(17, 17, 20, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  font-family: 'Inter', sans-serif;
+  font-size: 12px;
+  color: #a1a1aa;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.obs-bg-toggle-label {
+  font-weight: 500;
+  padding-right: 4px;
+}
+
+.obs-bg-toggle-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #a1a1aa;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.obs-bg-toggle-btn.active {
+  background: #3b82f6;
+  color: #ffffff;
+}

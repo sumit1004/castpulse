@@ -1,0 +1,106 @@
+/* ============================================================================
+   BrandLogo.css — CASTPULSE Reusable Brand Identity Component
+   Pure Vanilla CSS (Orbitron typography, Octagonal Broadcast Shield)
+============================================================================ */
+
+.castpulse-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  user-select: none;
+  line-height: 1;
+}
+
+.castpulse-shield-svg {
+  flex-shrink: 0;
+  display: block;
+}
+
+.castpulse-brand-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.castpulse-wordmark {
+  font-family: 'Orbitron', 'Rajdhani', sans-serif;
+  font-weight: 900;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  display: flex;
+  align-items: baseline;
+  line-height: 1;
+}
+
+.castpulse-cast {
+  color: #ffffff;
+  text-shadow: 0 2px 10px rgba(255, 255, 255, 0.2);
+}
+
+.castpulse-pulse {
+  color: #ffd000;
+  text-shadow: 0 0 14px rgba(255, 208, 0, 0.45);
+  margin-left: 1px;
+}
+
+.castpulse-tagline {
+  font-family: 'Rajdhani', 'Inter', sans-serif;
+  font-weight: 700;
+  letter-spacing: 1.8px;
+  text-transform: uppercase;
+  color: #94a3b8;
+  margin-top: 3px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* SIZES */
+/* Small (Sidebar, topbars, modals) */
+.castpulse-size-sm .castpulse-shield-svg {
+  width: 28px;
+  height: 28px;
+}
+.castpulse-size-sm .castpulse-wordmark {
+  font-size: 1.1rem;
+  letter-spacing: 1.2px;
+}
+.castpulse-size-sm .castpulse-tagline {
+  font-size: 0.58rem;
+  letter-spacing: 1.4px;
+}
+
+/* Medium (Navbar, Footer, Hero) */
+.castpulse-size-md .castpulse-shield-svg {
+  width: 36px;
+  height: 36px;
+}
+.castpulse-size-md .castpulse-wordmark {
+  font-size: 1.45rem;
+  letter-spacing: 1.6px;
+}
+.castpulse-size-md .castpulse-tagline {
+  font-size: 0.66rem;
+  letter-spacing: 1.8px;
+}
+
+/* Large (Auth Showcase, Splash, Hero) */
+.castpulse-size-lg .castpulse-shield-svg {
+  width: 48px;
+  height: 48px;
+}
+.castpulse-size-lg .castpulse-wordmark {
+  font-size: 1.95rem;
+  letter-spacing: 2.2px;
+}
+.castpulse-size-lg .castpulse-tagline {
+  font-size: 0.74rem;
+  letter-spacing: 2.2px;
+}
+
+/* Icon-Only Mode (e.g. Minimized 64px icon rail) */
+.castpulse-icon-only {
+  justify-content: center;
+  gap: 0;
+  width: 100%;
+}

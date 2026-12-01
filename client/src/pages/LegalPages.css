@@ -1,0 +1,188 @@
+/* ==========================================================================
+   CASTPULSE — Legal, Policy & OBS Guide Pages (Pure Vanilla CSS)
+   ========================================================================== */
+
+.legal-page {
+  min-height: 100vh;
+  min-height: 100svh;
+  width: 100%;
+  max-width: 100%;
+  background: #07080d;
+  color: #f8fafc;
+  overflow-x: clip;
+  display: flex;
+  flex-direction: column;
+}
+
+.legal-main {
+  flex: 1;
+  padding: 40px 24px 72px;
+}
+
+.legal-container {
+  max-width: 920px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.legal-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.legal-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: #121420;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #94a3b8;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-decoration: none;
+  touch-action: manipulation;
+  transition: border-color 150ms ease, color 150ms ease, background 150ms ease;
+}
+
+.legal-pill.is-active {
+  background: rgba(255, 208, 0, 0.14);
+  border-color: rgba(255, 208, 0, 0.55);
+  color: #ffd000;
+}
+
+.legal-header {
+  margin-bottom: 24px;
+}
+
+.legal-eyebrow {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #ffd000;
+  margin-bottom: 8px;
+}
+
+.legal-title {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(1.75rem, 3.5vw, 2.5rem);
+  color: #ffffff;
+  margin-bottom: 6px;
+}
+
+.legal-meta {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: #64748b;
+}
+
+.legal-card {
+  background: #0f111c;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 16px;
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.legal-section {
+  scroll-margin-top: 84px;
+}
+
+.legal-section h2 {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: #ffd000;
+  margin-bottom: 10px;
+}
+
+.legal-section p,
+.legal-section li {
+  color: #cbd5e1;
+  font-size: 0.95rem;
+  line-height: 1.68;
+}
+
+.legal-section ul {
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.legal-section code {
+  background: rgba(59, 29, 140, 0.45);
+  border: 1px solid rgba(255, 208, 0, 0.28);
+  color: #ffe066;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 0.84em;
+  word-break: break-word;
+}
+
+.obs-steps-grid {
+  margin-top: 16px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.obs-step-box {
+  background: linear-gradient(155deg, #161030 0%, #101321 100%);
+  border: 1px solid rgba(255, 208, 0, 0.22);
+  border-radius: 12px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.obs-step-num {
+  font-family: 'Orbitron', var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #ffd000;
+}
+
+.obs-step-box h3 {
+  font-size: 1.05rem;
+  color: #ffffff;
+}
+
+.obs-step-box p {
+  font-size: 0.88rem;
+  color: #cbd5e1;
+  line-height: 1.58;
+}
+
+.obs-guide-actions {
+  margin-top: 22px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+@media (max-width: 768px) {
+  .legal-main {
+    padding: 28px 16px 52px;
+  }
+
+  .legal-card {
+    padding: 20px 18px;
+    gap: 22px;
+  }
+
+  .obs-steps-grid {
+    grid-template-columns: 1fr;
+  }
+}
