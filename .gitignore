@@ -1,0 +1,42 @@
+# Environment files & secrets
+.env
+.env.*
+!.env.example
+server/.env
+server/.env.*
+!server/.env.example
+client/.env
+client/.env.*
+!client/.env.example
+
+# Dependencies
+node_modules/
+server/node_modules/
+client/node_modules/
+
+# Build outputs
+dist/
+client/dist/
+build/
+
+# Uploaded user content & runtime logs/backups
+server/uploads/*
+!server/uploads/.htaccess
+!server/uploads/org-logos/.gitkeep
+!server/uploads/team-logos/.gitkeep
+!server/uploads/sponsor-logos/.gitkeep
+!server/uploads/template_assets/.gitkeep
+logs/
+server/logs/
+backups/
+*.sql
+!server/schema.sql
+*.log
+
+# OS / IDE metadata
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.agents/
+.claude/

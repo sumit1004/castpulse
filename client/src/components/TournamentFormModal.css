@@ -1,0 +1,899 @@
+/* ==========================================================================
+   TournamentFormModal - 4-Stage Bulk Import & Smart Asset Matching UI
+   ========================================================================== */
+
+.tfm-modal {
+  max-width: 1080px !important;
+  width: 96vw;
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* 4-Stage Stepper Bar */
+.tfm-stepper {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px 20px;
+  background: var(--color-bg-secondary);
+  border-bottom: 1px solid var(--color-border-primary);
+  flex-shrink: 0;
+}
+
+.tfm-step-btn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--bg-void);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.tfm-step-btn:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+  color: var(--text-primary);
+}
+
+.tfm-step-btn.is-active {
+  background: rgba(59, 130, 246, 0.14);
+  border-color: rgba(59, 130, 246, 0.6);
+  color: var(--text-primary);
+}
+
+.tfm-step-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.tfm-step-btn.is-active .tfm-step-num {
+  background: var(--accent-primary);
+  color: #ffffff;
+}
+
+.tfm-step-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.tfm-step-kicker {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.tfm-step-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tfm-form {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.tfm-scroll-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.tfm-scroll-body > * {
+  flex-shrink: 0;
+}
+
+/* Stage 2: Two-Column Split (Bulk Import Left + Roster Slots & Short Names Right) */
+.tfm-stage2-split {
+  display: grid;
+  grid-template-columns: minmax(320px, 39%) 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.tfm-s2-roster-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border-primary);
+  min-width: 0;
+}
+
+.tfm-s2-table-scroll {
+  max-height: 410px;
+  overflow-y: auto;
+  border: 1px solid var(--color-border-primary);
+  border-radius: 8px;
+  background: var(--bg-void);
+}
+
+.tfm-s2-table-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.tfm-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.tfm-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.tfm-lobby-picker {
+  display: flex;
+  gap: 8px;
+}
+
+.tfm-lobby-picker select {
+  flex: 1;
+  min-width: 0;
+}
+
+.tfm-lobby-custom {
+  width: 78px !important;
+  text-align: center;
+  font-family: var(--font-mono);
+}
+
+.tfm-lock-banner {
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fcd34d;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.tfm-error-banner {
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+  font-size: 0.82rem;
+}
+
+.tfm-info-banner {
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  color: #6ee7b7;
+  font-size: 0.8rem;
+}
+
+/* Champion Rush Configuration Card */
+.tfm-cr-card {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tfm-cr-card.is-enabled {
+  border-color: rgba(245, 158, 11, 0.5);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.08) 0%, var(--color-bg-secondary) 70%);
+}
+
+.tfm-cr-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tfm-cr-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tfm-cr-title {
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: var(--text-primary);
+}
+
+.tfm-cr-badge {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  color: #fbbf24;
+}
+
+.tfm-cr-helper {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.tfm-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-void);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tfm-toggle-btn.is-on {
+  border-color: rgba(245, 158, 11, 0.65);
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+}
+
+.tfm-toggle-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.tfm-toggle-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.tfm-cr-target-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.tfm-points-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
+  gap: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border-primary);
+}
+
+/* ==========================================================================
+   Stage 2: Bulk Team Name Import
+   ========================================================================== */
+.tfm-bulk-card {
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tfm-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tfm-section-title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.tfm-section-sub {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.tfm-format-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tfm-format-chip {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: var(--bg-void);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.tfm-bulk-textarea {
+  width: 100%;
+  min-height: 150px;
+  resize: vertical;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--bg-void);
+  border: 1px solid var(--color-border-primary);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.tfm-bulk-textarea:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+}
+
+.tfm-bulk-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tfm-detect-pill {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.tfm-detect-pill strong {
+  color: var(--accent-amber);
+}
+
+.tfm-warn-box {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.38);
+  color: #fde68a;
+  font-size: 0.78rem;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tfm-warn-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+/* ==========================================================================
+   Stage 3: Bulk Upload Dropzones & Matching Summary
+   ========================================================================== */
+.tfm-dropzones-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  gap: 12px;
+}
+
+.tfm-dropzone {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  padding: 16px 14px;
+  border-radius: 10px;
+  background: var(--color-bg-secondary);
+  border: 1.5px dashed var(--color-border-secondary);
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.tfm-dropzone.is-primary {
+  border-color: rgba(59, 130, 246, 0.55);
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.08) 0%, var(--color-bg-secondary) 75%);
+}
+
+.tfm-dropzone.is-dragover,
+.tfm-dropzone:hover {
+  border-color: var(--accent-primary);
+  background: rgba(59, 130, 246, 0.12);
+}
+
+.tfm-dropzone-title {
+  font-weight: 700;
+  font-size: 0.86rem;
+  color: var(--text-primary);
+}
+
+.tfm-dropzone-sub {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.tfm-dropzone-hint {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  color: var(--text-muted);
+}
+
+.tfm-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+
+.tfm-sum-pill {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tfm-sum-lbl {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.tfm-sum-val {
+  font-family: var(--font-mono);
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.tfm-sum-pill.is-ok .tfm-sum-val {
+  color: #34d399;
+}
+
+.tfm-sum-pill.is-warn .tfm-sum-val {
+  color: #fbbf24;
+}
+
+.tfm-sum-pill.is-danger .tfm-sum-val {
+  color: #f87171;
+}
+
+/* Conflicts, Pending Replacements & Unassigned Assets Panels */
+.tfm-issue-panel {
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--color-bg-secondary);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tfm-issue-panel.is-danger {
+  border-color: rgba(239, 68, 68, 0.5);
+}
+
+.tfm-conflict-card {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-void);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tfm-conflict-cands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.tfm-cand-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--border-subtle);
+}
+
+.tfm-unassigned-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tfm-unassigned-row {
+  display: grid;
+  grid-template-columns: 48px minmax(140px, 1.2fr) minmax(140px, 1fr) 130px auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-void);
+  border: 1px solid var(--border-subtle);
+}
+
+/* ==========================================================================
+   Roster Verification Table (Desktop Table -> Mobile Cards)
+   ========================================================================== */
+.tfm-table-wrap {
+  border: 1px solid var(--color-border-primary);
+  border-radius: 8px;
+  background: var(--color-bg-secondary);
+  overflow-x: auto;
+}
+
+.tfm-roster-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.tfm-roster-table th {
+  text-align: left;
+  padding: 9px 10px;
+  background: var(--color-bg-tertiary);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.tfm-roster-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  vertical-align: middle;
+}
+
+.tfm-roster-table tr.is-unfilled {
+  background: rgba(245, 158, 11, 0.06);
+}
+
+.tfm-slot-badge {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--accent-amber);
+}
+
+.tfm-team-name-input {
+  width: 100%;
+  min-width: 140px;
+  padding: 5px 9px !important;
+  font-size: 0.8rem !important;
+}
+
+.tfm-team-tag-input {
+  width: 64px;
+  padding: 5px 6px !important;
+  font-size: 0.76rem !important;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.tfm-asset-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tfm-thumb-btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: zoom-in;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.tfm-asset-thumb {
+  width: 36px;
+  height: 36px;
+  border-radius: 5px;
+  object-fit: contain;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 2px;
+}
+
+.tfm-asset-thumb.is-portrait {
+  width: 52px;
+  height: 36px;
+  object-fit: cover;
+  object-position: center top;
+  padding: 0;
+}
+
+.tfm-asset-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tfm-asset-btn:hover {
+  color: var(--text-primary);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.tfm-asset-btn.is-remove {
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.tfm-asset-btn.is-upload {
+  border-style: dashed;
+}
+
+.tfm-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tfm-status-badge.is-matched {
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  color: #34d399;
+}
+
+.tfm-status-badge.is-partial {
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  color: #fbbf24;
+}
+
+.tfm-status-badge.is-conflict {
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #f87171;
+}
+
+/* Stage 4: Review Cards */
+.tfm-review-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.tfm-review-card {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tfm-review-lbl {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.tfm-review-val {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.tfm-confirm-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 0.8rem;
+  color: #fde68a;
+  cursor: pointer;
+}
+
+/* Footer Navigation */
+.tfm-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 22px;
+  border-top: 1px solid var(--color-border-primary);
+  background: var(--color-bg-secondary);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.tfm-footer-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Lightbox Preview */
+.tfm-lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1600;
+  background: rgba(5, 6, 10, 0.86);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.tfm-lightbox-card {
+  max-width: 560px;
+  width: 100%;
+  border-radius: 12px;
+  background: #111114;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.tfm-lightbox-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.tfm-lightbox-body {
+  padding: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-image:
+    linear-gradient(45deg, rgba(255, 255, 255, 0.04) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(255, 255, 255, 0.04) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.04) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.04) 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+
+.tfm-lightbox-body img {
+  max-width: 100%;
+  max-height: 62vh;
+  object-fit: contain;
+}
+
+/* ==========================================================================
+   Responsive Tablet & Mobile Layout
+   ========================================================================== */
+@media (max-width: 900px) {
+  .tfm-stepper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tfm-stage2-split {
+    grid-template-columns: 1fr;
+  }
+  .tfm-s2-table-scroll {
+    max-height: none;
+  }
+  .tfm-dropzones-grid {
+    grid-template-columns: 1fr;
+  }
+  .tfm-unassigned-row {
+    grid-template-columns: 44px 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .tfm-scroll-body {
+    padding: 14px 14px;
+  }
+  .tfm-grid-2,
+  .tfm-grid-3 {
+    grid-template-columns: 1fr;
+  }
+  .tfm-stepper {
+    padding: 10px 14px;
+  }
+  .tfm-footer {
+    padding: 10px 14px;
+  }
+
+  /* Convert Verification Table into Compact Responsive Cards */
+  .tfm-roster-table thead {
+    display: none;
+  }
+  .tfm-roster-table,
+  .tfm-roster-table tbody,
+  .tfm-roster-table tr,
+  .tfm-roster-table td {
+    display: block;
+    width: 100%;
+  }
+  .tfm-roster-table tr {
+    padding: 10px 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .tfm-roster-table td {
+    padding: 4px 0;
+    border: none;
+  }
+  .tfm-roster-table td::before {
+    content: attr(data-label);
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 0.64rem;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    margin-right: 8px;
+    min-width: 76px;
+  }
+}

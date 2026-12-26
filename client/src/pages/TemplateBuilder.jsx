@@ -1,0 +1,2257 @@
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { templatesApi, tournamentsApi, orgApi } from '../api/client';
+import OverlayRenderer, {
+  DEFAULT_LAYOUT_GEOMETRY,
+  resolveAssetUrl,
+  isElementOutOfBounds,
+  computeLeaderboardBoundsInfo,
+} from '../components/OverlayRenderer';
+import {
+  BUILTIN_PREVIEW_BACKGROUNDS,
+  SAMPLE_ELIMINATION_PRESETS,
+} from '../utils/templatePreviewAssets';
+import { computePreviewWinPrediction } from '../utils/winPredictionMath';
+import {
+  buildSyncedPlayerPatch,
+  buildStatusesFromSampleCounts,
+} from '../utils/playerStatus';
+import './TemplateBuilder.css';
+
+const DEFAULT_WP_SAMPLES = [
+  {
+    id: 1, team_name: 'Indian Elite', team_tag: 'IE', alive_players: 4, knocked_players: 1, kills: 11, histForm: 0.64,
+    p1_status: 'ALIVE', p2_status: 'KNOCKED', p3_status: 'ALIVE', p4_status: 'ALIVE',
+  },
+  {
+    id: 2, team_name: 'Demonsphere', team_tag: 'DS', alive_players: 3, knocked_players: 1, kills: 8, histForm: 0.58,
+    p1_status: 'ALIVE', p2_status: 'KNOCKED', p3_status: 'ELIMINATED', p4_status: 'ALIVE',
+  },
+  {
+    id: 3, team_name: 'Godlike Esports', team_tag: 'GE', alive_players: 2, knocked_players: 0, kills: 7, histForm: 0.52,
+    p1_status: 'ALIVE', p2_status: 'ELIMINATED', p3_status: 'ELIMINATED', p4_status: 'ALIVE',
+  },
+  {
+    id: 4, team_name: 'Team Soul', team_tag: 'TS', alive_players: 2, knocked_players: 1, kills: 5, histForm: 0.48,
+    p1_status: 'KNOCKED', p2_status: 'ELIMINATED', p3_status: 'ALIVE', p4_status: 'ELIMINATED',
+  },
+];
+
+const MOCK_TEAMS_16 = [
+  { id: 1, slot_number: 1, team_name: 'Indian Elite', team_tag: 'IE', kills: 12, total_points: 118, champion_rush_qualified: true, p1_status: 'ALIVE', p2_status: 'KNOCKED', p3_status: 'ALIVE', p4_status: 'ALIVE', p1_alive: true, p2_alive: true, p2_knocked: true, p3_alive: true, p4_alive: true, is_eliminated: false },
+  { id: 2, slot_number: 2, team_name: 'Demonsphere', team_tag: 'DS', kills: 10, total_points: 106, champion_rush_qualified: true, p1_status: 'ALIVE', p2_status: 'KNOCKED', p3_status: 'ELIMINATED', p4_status: 'ALIVE', p1_alive: true, p2_alive: true, p2_knocked: true, p3_alive: false, p4_alive: true, is_eliminated: false },
+  { id: 3, slot_number: 3, team_name: 'Godlike Esports', team_tag: 'GE', kills: 8, total_points: 92, champion_rush_qualified: false, p1_status: 'ALIVE', p2_status: 'ELIMINATED', p3_status: 'ELIMINATED', p4_status: 'ALIVE', p1_alive: true, p2_alive: false, p3_alive: false, p4_alive: true, is_eliminated: false },
+  { id: 4, slot_number: 4, team_name: 'Team Soul', team_tag: 'TS', kills: 7, total_points: 84, champion_rush_qualified: false, p1_status: 'KNOCKED', p2_status: 'ELIMINATED', p3_status: 'ALIVE', p4_status: 'ALIVE', p1_alive: true, p1_knocked: true, p2_alive: false, p3_alive: true, p4_alive: true, is_eliminated: false },
+  { id: 5, slot_number: 5, team_name: 'Eternal Zone', team_tag: 'EZ', kills: 6, total_points: 75, champion_rush_qualified: false, p1_status: 'ELIMINATED', p2_status: 'KNOCKED', p3_status: 'ALIVE', p4_status: 'ELIMINATED', p1_alive: false, p2_alive: true, p2_knocked: true, p3_alive: true, p4_alive: false, is_eliminated: false },
+  { id: 6, slot_number: 6, team_name: 'Night Warriors', team_tag: 'NW', kills: 5, total_points: 68, champion_rush_qualified: false, p1_alive: true, p2_alive: true, p3_alive: false, p4_alive: false, is_eliminated: false },
+  { id: 7, slot_number: 7, team_name: 'Reckless Gaming', team_tag: 'RG', kills: 4, total_points: 59, champion_rush_qualified: false, p1_alive: true, p2_alive: false, p3_alive: false, p4_alive: false, is_eliminated: false },
+  { id: 8, slot_number: 8, team_name: 'Apex Unit', team_tag: 'APEX', kills: 4, total_points: 53, champion_rush_qualified: false, p1_alive: true, p2_alive: true, p3_alive: true, p4_alive: true, is_eliminated: false },
+  { id: 9, slot_number: 9, team_name: 'Phantom Squad', team_tag: 'PS', kills: 3, total_points: 46, champion_rush_qualified: false, p1_alive: true, p2_alive: true, p3_alive: false, p4_alive: false, is_eliminated: false },
+  { id: 10, slot_number: 10, team_name: 'Solaris Crew', team_tag: 'SC', kills: 3, total_points: 41, champion_rush_qualified: false, p1_alive: true, p2_alive: false, p3_alive: false, p4_alive: false, is_eliminated: false },
+  { id: 11, slot_number: 11, team_name: 'Vortex Gaming', team_tag: 'VX', kills: 2, total_points: 35, champion_rush_qualified: false, p1_alive: false, p2_alive: false, p3_alive: false, p4_alive: false, is_eliminated: true },
+  { id: 12, slot_number: 12, team_name: 'Titan Force', team_tag: 'TF', kills: 2, total_points: 29, champion_rush_qualified: false, p1_alive: false, p2_alive: false, p3_alive: false, p4_alive: false, is_eliminated: true },
+  { id: 13, slot_number: 13, team_name: 'Crimson Syndicate', team_tag: 'CS', kills: 1, total_points: 24, champion_rush_qualified: false, p1_alive: false, p2_alive: false, p3_alive: false, p4_alive: false, is_eliminated: true },
+  { id: 14, slot_number: 14, team_name: 'Valiant Raiders', team_tag: 'VR', kills: 1, total_points: 18, champion_rush_qualified: false, p1_alive: false, p2_alive: false, p3_alive: false, p4_alive: false, is_eliminated: true },
+  { id: 15, slot_number: 15, team_name: 'Omega Roster', team_tag: 'OM', kills: 0, total_points: 12, champion_rush_qualified: false, p1_alive: false, p2_alive: false, p3_alive: false, p4_alive: false, is_eliminated: true },
+  { id: 16, slot_number: 16, team_name: 'Frost Legion', team_tag: 'FL', kills: 0, total_points: 6, champion_rush_qualified: false, p1_alive: false, p2_alive: false, p3_alive: false, p4_alive: false, is_eliminated: true },
+];
+
+const PRO_THEMES = [
+  { id: 'champ-gold', name: 'Championship Gold & Purple', accentColor: '#ffd000', rowBgColor: '#24145c', textColor: '#ffffff', aliveBarColor: '#ffd000', opacity: 0.92 },
+  { id: 'cyber-cyan', name: 'Cyber Neon Cyan', accentColor: '#00f0ff', rowBgColor: '#0c1829', textColor: '#ffffff', aliveBarColor: '#00f0ff', opacity: 0.9 },
+  { id: 'crimson-inferno', name: 'Crimson Inferno', accentColor: '#ff2a55', rowBgColor: '#240b12', textColor: '#ffffff', aliveBarColor: '#ff4d6d', opacity: 0.92 },
+  { id: 'emerald-tactical', name: 'Emerald Tactical', accentColor: '#00e676', rowBgColor: '#0a2118', textColor: '#ffffff', aliveBarColor: '#00e676', opacity: 0.9 },
+  { id: 'stealth-obsidian', name: 'Stealth Obsidian', accentColor: '#ffffff', rowBgColor: '#121318', textColor: '#f8fafc', aliveBarColor: '#ffd000', opacity: 0.94 },
+];
+
+const NINE_POINTS = [
+  { id: 'top-left', label: 'Top-Left', x: 28, y: 24 },
+  { id: 'top-center', label: 'Top-Center', x: 960, y: 24 },
+  { id: 'top-right', label: 'Top-Right', x: 1892, y: 24 },
+  { id: 'middle-left', label: 'Mid-Left', x: 28, y: 540 },
+  { id: 'center', label: 'Center', x: 960, y: 540 },
+  { id: 'middle-right', label: 'Mid-Right', x: 1892, y: 540 },
+  { id: 'bottom-left', label: 'Bot-Left', x: 28, y: 1052 },
+  { id: 'bottom-center', label: 'Bot-Center', x: 960, y: 1052 },
+  { id: 'bottom-right', label: 'Bot-Right', x: 1892, y: 1052 },
+];
+
+const WIDGET_META = [
+  { key: 'leaderboard', label: 'Leaderboard' },
+  { key: 'eliminationBanner', label: 'Elimination Graphic' },
+  { key: 'telemetryBar', label: 'Telemetry Bar' },
+  { key: 'top4Box', label: 'Top-4 Squads' },
+  { key: 'matchRibbon', label: 'Match Ribbon' },
+  { key: 'tournamentPill', label: 'Header Pill' },
+];
+
+function createDefaultGeometry() {
+  return JSON.parse(JSON.stringify(DEFAULT_LAYOUT_GEOMETRY));
+}
+
+const INITIAL_FORM_STATE = {
+  template_name: 'Championship Broadcast HUD',
+  game_preset: 'Universal',
+  leaderboard_position: 'top-right',
+  top4_position: 'top-center',
+  sponsor_position: 'top-left',
+  org_watermark_position: 'top-left',
+  show_rank: true,
+  show_logo: true,
+  show_alive_dots: true,
+  show_kills: true,
+  show_total_pts: true,
+  max_leaderboard_teams: 16,
+  accent_color: '#ffd000',
+  bg_opacity: 0.92,
+  existing_sponsor_logos: [],
+  layout_geometry: createDefaultGeometry(),
+  extra_elements: [],
+};
+
+const TemplateBuilder = () => {
+  const [templates, setTemplates] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState(null);
+  const [editingId, setEditingId] = useState(null);
+
+  const [rightTab, setRightTab] = useState('element'); // 'element' | 'theme'
+  const [activeWidget, setActiveWidget] = useState('leaderboard');
+  const [selectedCanvasId, setSelectedCanvasId] = useState('leaderboard');
+  const [showSavedModal, setShowSavedModal] = useState(false);
+
+  // Preview-Only Editor State (strictly isolated from saved template & OBS output)
+  const [showGrid, setShowGrid] = useState(false);
+  const [snapToGrid, setSnapToGrid] = useState(false);
+  const [zoomMode, setZoomMode] = useState('fit'); // 'fit' | '50' | '75' | '100'
+  const [previewChampionRush, setPreviewChampionRush] = useState(true);
+
+  // Background Library (Persisted in DB per organizer, preview-only)
+  const [customBackgrounds, setCustomBackgrounds] = useState([]);
+  const [selectedBgKey, setSelectedBgKey] = useState('builtin-ff');
+  const [bgLibraryOpen, setBgLibraryOpen] = useState(true);
+  const [bgCategoryFilter, setBgCategoryFilter] = useState('Free Fire');
+  const [uploadCategory, setUploadCategory] = useState('Free Fire');
+  const [uploadingBgs, setUploadingBgs] = useState(false);
+  const [bgDragOver, setBgDragOver] = useState(false);
+
+  // Elimination & Roster Preview State (local simulation only, never hits backend/Socket.IO)
+  const [elimPreviewPresetId, setElimPreviewPresetId] = useState('sample-landscape');
+  const [realTournamentTeams, setRealTournamentTeams] = useState([]);
+  const [activeTournament, setActiveTournament] = useState(null);
+  const [organization, setOrganization] = useState(null);
+  const [lbPreviewMode, setLbPreviewMode] = useState('bgmi16'); // 'ff12' | 'bgmi16' | 'tournament'
+  const [previewLbHidden, setPreviewLbHidden] = useState(false);
+  const [wpPreviewCount, setWpPreviewCount] = useState(4);
+  const [wpSampleTeams, setWpSampleTeams] = useState(DEFAULT_WP_SAMPLES);
+  const [isPreviewAnimating, setIsPreviewAnimating] = useState(false);
+  const previewAnimTimerRef = useRef(null);
+
+  const [formData, setFormData] = useState(INITIAL_FORM_STATE);
+  const [extraImageFiles, setExtraImageFiles] = useState({});
+  const extraInputRef = useRef(null);
+
+  // Undo / Redo Layout History Stack
+  const [historyPast, setHistoryPast] = useState([]);
+  const [historyFuture, setHistoryFuture] = useState([]);
+
+  const pushHistorySnapshot = useCallback((currFormData) => {
+    const snap = {
+      layout_geometry: JSON.parse(JSON.stringify(currFormData.layout_geometry)),
+      extra_elements: JSON.parse(JSON.stringify(currFormData.extra_elements)),
+    };
+    setHistoryPast((prev) => [...prev.slice(-39), snap]);
+    setHistoryFuture([]);
+  }, []);
+
+  const handleUndo = () => {
+    if (historyPast.length === 0) return;
+    const prevSnap = historyPast[historyPast.length - 1];
+    const currSnap = {
+      layout_geometry: JSON.parse(JSON.stringify(formData.layout_geometry)),
+      extra_elements: JSON.parse(JSON.stringify(formData.extra_elements)),
+    };
+    setHistoryPast((p) => p.slice(0, -1));
+    setHistoryFuture((f) => [currSnap, ...f]);
+    setFormData((prev) => ({
+      ...prev,
+      layout_geometry: prevSnap.layout_geometry,
+      extra_elements: prevSnap.extra_elements,
+    }));
+  };
+
+  const handleRedo = () => {
+    if (historyFuture.length === 0) return;
+    const nextSnap = historyFuture[0];
+    const currSnap = {
+      layout_geometry: JSON.parse(JSON.stringify(formData.layout_geometry)),
+      extra_elements: JSON.parse(JSON.stringify(formData.extra_elements)),
+    };
+    setHistoryFuture((f) => f.slice(1));
+    setHistoryPast((p) => [...p, currSnap]);
+    setFormData((prev) => ({
+      ...prev,
+      layout_geometry: nextSnap.layout_geometry,
+      extra_elements: nextSnap.extra_elements,
+    }));
+  };
+
+  useEffect(() => {
+    loadInitialData();
+    return () => {
+      if (previewAnimTimerRef.current) clearTimeout(previewAnimTimerRef.current);
+    };
+  }, []);
+
+  const showToast = (type, text) => {
+    setMessage({ type, text });
+    setTimeout(() => {
+      setMessage((curr) => (curr?.text === text ? null : curr));
+    }, 3200);
+  };
+
+  const loadInitialData = async () => {
+    try {
+      setLoading(true);
+      const [tmplRes, bgRes, tourneyRes, orgRes] = await Promise.all([
+        templatesApi.list(),
+        templatesApi.listPreviewBackgrounds().catch(() => ({ data: { backgrounds: [], selectedKey: 'builtin-ff' } })),
+        tournamentsApi.list().catch(() => ({ data: { tournaments: [] } })),
+        orgApi.get().catch(() => ({ data: { organization: null } })),
+      ]);
+
+      setTemplates(tmplRes.data?.templates || []);
+      setCustomBackgrounds(bgRes.data?.backgrounds || []);
+      setOrganization(orgRes.data?.org || orgRes.data?.organization || null);
+      if (bgRes.data?.selectedKey) {
+        setSelectedBgKey(bgRes.data.selectedKey);
+      }
+
+      // Optionally load first tournament's real teams & metadata for realistic preview
+      const firstTourney = (tourneyRes.data?.tournaments || [])[0];
+      if (firstTourney?.id) {
+        tournamentsApi
+          .get(firstTourney.id)
+          .then((tDetail) => {
+            const fullTourney = tDetail.data?.tournament || null;
+            const list = fullTourney?.teams || [];
+            setActiveTournament(fullTourney);
+            setRealTournamentTeams(list.filter((t) => t.team_image_url || t.team_logo_url));
+          })
+          .catch(() => {});
+      }
+    } catch (err) {
+      console.error('Failed to load template studio data:', err);
+      showToast('error', 'Failed to load saved templates');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSelectBackground = async (key) => {
+    setSelectedBgKey(key);
+    try {
+      await templatesApi.selectPreviewBackground(key);
+    } catch (err) {
+      console.warn('Preview background selection sync warning:', err?.message);
+    }
+  };
+
+  const handleUploadPreviewBackgrounds = async (fileList) => {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+
+    setUploadingBgs(true);
+    try {
+      const fd = new FormData();
+      fd.append('game_category', uploadCategory);
+      fd.append('auto_select', 'true');
+      files.forEach((f) => fd.append('backgrounds', f));
+
+      const res = await templatesApi.uploadPreviewBackgrounds(fd);
+      setCustomBackgrounds(res.data?.backgrounds || []);
+      if (res.data?.selectedKey) {
+        setSelectedBgKey(res.data.selectedKey);
+      }
+      const uploadedCount = res.data?.uploaded?.length || 0;
+      const skipped = res.data?.skippedDuplicates?.length || 0;
+      if (uploadedCount > 0) {
+        showToast(
+          'success',
+          `Uploaded ${uploadedCount} ${uploadCategory} background(s)${skipped ? ` (${skipped} duplicate skipped)` : ''}`
+        );
+      } else if (skipped > 0) {
+        showToast('error', `Skipped ${skipped} duplicate background(s) already in library.`);
+      }
+    } catch (err) {
+      showToast('error', err.response?.data?.error || 'Failed to upload preview backgrounds');
+    } finally {
+      setUploadingBgs(false);
+    }
+  };
+
+  const handleDeletePreviewBackground = async (e, bgId) => {
+    e.stopPropagation();
+    try {
+      const res = await templatesApi.deletePreviewBackground(bgId);
+      setCustomBackgrounds(res.data?.backgrounds || []);
+      if (res.data?.selectedKey) {
+        setSelectedBgKey(res.data.selectedKey);
+      }
+      showToast('success', 'Preview background deleted.');
+    } catch (err) {
+      showToast('error', err.response?.data?.error || 'Failed to delete background');
+    }
+  };
+
+  const activePreviewBackground = useMemo(() => {
+    if (selectedBgKey?.startsWith('custom_')) {
+      const bgId = parseInt(selectedBgKey.replace('custom_', ''), 10);
+      const found = customBackgrounds.find((b) => b.id === bgId);
+      if (found) {
+        return {
+          key: selectedBgKey,
+          type: 'custom',
+          label: found.label,
+          imageUrl: found.image_url,
+        };
+      }
+    }
+    return (
+      BUILTIN_PREVIEW_BACKGROUNDS.find((b) => b.key === selectedBgKey) ||
+      BUILTIN_PREVIEW_BACKGROUNDS[0]
+    );
+  }, [selectedBgKey, customBackgrounds]);
+
+  const activeElimPreviewData = useMemo(() => {
+    if (elimPreviewPresetId.startsWith('real_')) {
+      const tid = parseInt(elimPreviewPresetId.replace('real_', ''), 10);
+      const real = realTournamentTeams.find((t) => t.id === tid);
+      if (real) {
+        return {
+          eventId: `preview-real-${real.id}`,
+          teamId: real.id,
+          teamName: real.team_name,
+          teamTag: real.team_tag,
+          teamLogoUrl: real.team_logo_url,
+          teamImageUrl: real.team_image_url,
+          kills: 9,
+          rank: 3,
+        };
+      }
+    }
+    const preset =
+      SAMPLE_ELIMINATION_PRESETS.find((p) => p.id === elimPreviewPresetId) ||
+      SAMPLE_ELIMINATION_PRESETS[0];
+    return {
+      eventId: `preview-${preset.id}`,
+      teamId: 999,
+      teamName: preset.teamName,
+      teamTag: preset.teamTag,
+      teamLogoUrl: preset.teamLogoUrl,
+      teamImageUrl: preset.teamImageUrl,
+      kills: preset.kills,
+      rank: preset.rank,
+    };
+  }, [elimPreviewPresetId, realTournamentTeams]);
+
+  const handlePlayEliminationPreview = () => {
+    if (previewAnimTimerRef.current) clearTimeout(previewAnimTimerRef.current);
+    setActiveWidget('eliminationBanner');
+    setSelectedCanvasId('eliminationBanner');
+    updateWidgetGeometry('eliminationBanner', { visible: true }, false);
+    setIsPreviewAnimating(false);
+    requestAnimationFrame(() => {
+      setIsPreviewAnimating(true);
+    });
+    const dur = Number(formData.layout_geometry.eliminationBanner?.durationMs) || 4000;
+    previewAnimTimerRef.current = setTimeout(() => {
+      setIsPreviewAnimating(false);
+    }, dur + 150);
+  };
+
+  const applyThemePreset = (theme) => {
+    pushHistorySnapshot(formData);
+    setFormData((prev) => ({
+      ...prev,
+      accent_color: theme.accentColor,
+      bg_opacity: theme.opacity,
+      layout_geometry: {
+        ...prev.layout_geometry,
+        themeColors: {
+          accentColor: theme.accentColor,
+          rowBgColor: theme.rowBgColor,
+          textColor: theme.textColor,
+          aliveBarColor: theme.aliveBarColor,
+        },
+      },
+    }));
+  };
+
+  const updateThemeColor = (key, value) => {
+    setFormData((prev) => ({
+      ...prev,
+      accent_color: key === 'accentColor' ? value : prev.accent_color,
+      layout_geometry: {
+        ...prev.layout_geometry,
+        themeColors: {
+          ...prev.layout_geometry.themeColors,
+          [key]: value,
+        },
+      },
+    }));
+  };
+
+  const updateWidgetGeometry = (widgetKey, patch, recordHistory = true) => {
+    if (recordHistory) pushHistorySnapshot(formData);
+    setFormData((prev) => ({
+      ...prev,
+      layout_geometry: {
+        ...prev.layout_geometry,
+        [widgetKey]: {
+          ...prev.layout_geometry[widgetKey],
+          ...patch,
+        },
+      },
+    }));
+  };
+
+  const resetWidgetToDefault = (widgetKey) => {
+    const def = DEFAULT_LAYOUT_GEOMETRY[widgetKey];
+    if (!def) return;
+    updateWidgetGeometry(widgetKey, { ...def });
+    showToast('success', `Reset ${WIDGET_META.find((w) => w.key === widgetKey)?.label || widgetKey} to default.`);
+  };
+
+  const snapWidget9Point = (widgetKey, point) => {
+    updateWidgetGeometry(widgetKey, {
+      x: point.x,
+      y: point.y,
+      anchor: point.id,
+    });
+  };
+
+  const handleCanvasDrag = (elementType, elementId, rawX, rawY) => {
+    const gridStep = 30;
+    const nextX = snapToGrid ? Math.round(rawX / gridStep) * gridStep : rawX;
+    const nextY = snapToGrid ? Math.round(rawY / gridStep) * gridStep : rawY;
+
+    if (elementType === 'widget') {
+      updateWidgetGeometry(elementId, { x: nextX, y: nextY }, false);
+    } else if (elementType === 'extra') {
+      setFormData((prev) => ({
+        ...prev,
+        extra_elements: prev.extra_elements.map((el) =>
+          el.id === elementId ? { ...el, x: nextX, y: nextY } : el
+        ),
+      }));
+    }
+  };
+
+  const handleCanvasResize = (elementType, elementId, sizePatch) => {
+    if (elementType === 'widget') {
+      updateWidgetGeometry(elementId, sizePatch, false);
+    } else if (elementType === 'extra') {
+      setFormData((prev) => ({
+        ...prev,
+        extra_elements: prev.extra_elements.map((el) =>
+          el.id === elementId ? { ...el, ...sizePatch } : el
+        ),
+      }));
+    }
+  };
+
+  const handleExtraImageUpload = (e) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+
+    const remaining = 5 - formData.extra_elements.length;
+    if (remaining <= 0) {
+      showToast('error', 'Maximum 5 extra graphics allowed.');
+      return;
+    }
+
+    pushHistorySnapshot(formData);
+    const toAdd = files.slice(0, remaining);
+    const newItems = [];
+    const newFileMap = { ...extraImageFiles };
+
+    toAdd.forEach((file, idx) => {
+      const id = `img_${Date.now()}_${idx}`;
+      newFileMap[id] = file;
+      newItems.push({
+        id,
+        label: file.name.replace(/\.[^/.]+$/, '').slice(0, 28) || `Graphic ${formData.extra_elements.length + idx + 1}`,
+        url: URL.createObjectURL(file),
+        x: 28,
+        y: 1052,
+        anchor: 'bottom-left',
+        width: 180,
+        opacity: 1.0,
+        pendingUpload: true,
+      });
+    });
+
+    setExtraImageFiles(newFileMap);
+    setFormData((prev) => ({
+      ...prev,
+      extra_elements: [...prev.extra_elements, ...newItems],
+    }));
+    e.target.value = '';
+  };
+
+  const updateExtraElement = (id, patch) => {
+    setFormData((prev) => ({
+      ...prev,
+      extra_elements: prev.extra_elements.map((el) => (el.id === id ? { ...el, ...patch } : el)),
+    }));
+  };
+
+  const removeExtraElement = (id) => {
+    pushHistorySnapshot(formData);
+    const target = formData.extra_elements.find((el) => el.id === id);
+    if (target?.url && String(target.url).startsWith('blob:')) {
+      URL.revokeObjectURL(target.url);
+    }
+    setFormData((prev) => ({
+      ...prev,
+      extra_elements: prev.extra_elements.filter((el) => el.id !== id),
+    }));
+    setExtraImageFiles((prev) => {
+      const copy = { ...prev };
+      delete copy[id];
+      return copy;
+    });
+    if (selectedCanvasId === id) {
+      setSelectedCanvasId('leaderboard');
+      setActiveWidget('leaderboard');
+    }
+  };
+
+  const handleLoadTemplate = (template) => {
+    setEditingId(template.id);
+    const geom = template.layout_geometry || {};
+    setFormData({
+      template_name: template.template_name,
+      game_preset: template.game_preset || 'Universal',
+      leaderboard_position: template.leaderboard_position || 'top-right',
+      top4_position: template.top4_position || 'top-center',
+      sponsor_position: template.sponsor_position || 'top-left',
+      org_watermark_position: template.org_watermark_position || 'top-left',
+      show_rank: Boolean(template.show_rank),
+      show_logo: Boolean(template.show_logo),
+      show_alive_dots: Boolean(template.show_alive_dots),
+      show_kills: Boolean(template.show_kills),
+      show_total_pts: Boolean(template.show_total_pts),
+      max_leaderboard_teams: Number(template.max_leaderboard_teams) || 16,
+      accent_color: template.accent_color || '#ffd000',
+      bg_opacity: Number(template.bg_opacity) || 0.92,
+      existing_sponsor_logos: template.sponsor_logos || [],
+      layout_geometry: {
+        autoTop4Mode: geom.autoTop4Mode ?? true,
+        themeColors: {
+          ...DEFAULT_LAYOUT_GEOMETRY.themeColors,
+          ...(geom.themeColors || {}),
+          accentColor: geom.themeColors?.accentColor || template.accent_color || '#ffd000',
+        },
+        leaderboard: { ...DEFAULT_LAYOUT_GEOMETRY.leaderboard, ...(geom.leaderboard || {}) },
+        telemetryBar: { ...DEFAULT_LAYOUT_GEOMETRY.telemetryBar, ...(geom.telemetryBar || {}) },
+        top4Box: { ...DEFAULT_LAYOUT_GEOMETRY.top4Box, ...(geom.top4Box || {}) },
+        matchRibbon: { ...DEFAULT_LAYOUT_GEOMETRY.matchRibbon, ...(geom.matchRibbon || {}) },
+        tournamentPill: { ...DEFAULT_LAYOUT_GEOMETRY.tournamentPill, ...(geom.tournamentPill || {}) },
+        eliminationBanner: {
+          ...DEFAULT_LAYOUT_GEOMETRY.eliminationBanner,
+          ...(geom.eliminationBanner || {}),
+        },
+      },
+      extra_elements: Array.isArray(template.extra_elements) ? template.extra_elements : [],
+    });
+    setExtraImageFiles({});
+    setHistoryPast([]);
+    setHistoryFuture([]);
+    setShowSavedModal(false);
+    showToast('success', `Loaded "${template.template_name}"`);
+  };
+
+  const handleResetForm = () => {
+    setEditingId(null);
+    setFormData(INITIAL_FORM_STATE);
+    setExtraImageFiles({});
+    setHistoryPast([]);
+    setHistoryFuture([]);
+    setMessage(null);
+  };
+
+  const handleSave = async (e) => {
+    e?.preventDefault();
+    setSaving(true);
+    setMessage(null);
+
+    try {
+      const payload = new FormData();
+      payload.append('template_name', formData.template_name);
+      payload.append('game_preset', formData.game_preset);
+      payload.append('leaderboard_position', formData.leaderboard_position);
+      payload.append('top4_position', formData.top4_position);
+      payload.append('sponsor_position', formData.sponsor_position);
+      payload.append('org_watermark_position', formData.org_watermark_position);
+      payload.append('show_rank', formData.show_rank);
+      payload.append('show_logo', formData.show_logo);
+      payload.append('show_alive_dots', formData.show_alive_dots);
+      payload.append('show_kills', formData.show_kills);
+      payload.append('show_total_pts', formData.show_total_pts);
+      payload.append('max_leaderboard_teams', formData.max_leaderboard_teams);
+      payload.append('accent_color', formData.layout_geometry.themeColors?.accentColor || formData.accent_color);
+      payload.append('bg_opacity', formData.bg_opacity);
+      payload.append('existing_sponsor_logos', JSON.stringify(formData.existing_sponsor_logos));
+      // Strictly save overlay layout geometry ONLY — never embed previewBackground or showGrid
+      payload.append('layout_geometry_json', JSON.stringify(formData.layout_geometry));
+      payload.append('extra_elements_json', JSON.stringify(formData.extra_elements));
+
+      formData.extra_elements.forEach((el) => {
+        if (el.pendingUpload && extraImageFiles[el.id]) {
+          payload.append('extra_images', extraImageFiles[el.id]);
+        }
+      });
+
+      if (editingId) {
+        const res = await templatesApi.update(editingId, payload);
+        if (res.data?.template) handleLoadTemplate(res.data.template);
+        showToast('success', 'Template updated!');
+      } else {
+        const res = await templatesApi.create(payload);
+        if (res.data?.template) setEditingId(res.data.template.id);
+        showToast('success', 'Template saved!');
+      }
+
+      setExtraImageFiles({});
+      const listRes = await templatesApi.list();
+      setTemplates(listRes.data?.templates || []);
+    } catch (err) {
+      console.error('Save template error:', err);
+      showToast('error', err.response?.data?.error || 'Failed to save template');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteTemplate = async (id, name) => {
+    if (!window.confirm(`Delete template "${name}"?`)) return;
+    try {
+      await templatesApi.delete(id);
+      if (editingId === id) handleResetForm();
+      setTemplates((prev) => prev.filter((t) => t.id !== id));
+    } catch (err) {
+      showToast('error', err.response?.data?.error || 'Failed to delete template');
+    }
+  };
+
+  const themeColors = formData.layout_geometry.themeColors || DEFAULT_LAYOUT_GEOMETRY.themeColors;
+  const selectedExtra = formData.extra_elements.find((el) => el.id === selectedCanvasId) || null;
+  const currentWidgetGeom = formData.layout_geometry[activeWidget] || {};
+
+  const previewTeams = useMemo(() => {
+    if (lbPreviewMode === 'tournament' && Array.isArray(activeTournament?.teams) && activeTournament.teams.length > 0) {
+      return activeTournament.teams;
+    }
+    if (lbPreviewMode === 'ff12') {
+      return MOCK_TEAMS_16.slice(0, 12);
+    }
+    return MOCK_TEAMS_16;
+  }, [lbPreviewMode, activeTournament]);
+
+  const lbBoundsInfo = useMemo(
+    () =>
+      computeLeaderboardBoundsInfo(
+        formData.layout_geometry.leaderboard,
+        previewTeams.length,
+        previewChampionRush
+      ),
+    [formData.layout_geometry.leaderboard, previewTeams.length, previewChampionRush]
+  );
+
+  const computedPreviewPrediction = useMemo(
+    () => computePreviewWinPrediction(wpSampleTeams.slice(0, wpPreviewCount)),
+    [wpSampleTeams, wpPreviewCount]
+  );
+
+  const updateWpSampleTeam = (teamId, patch) => {
+    setWpSampleTeams((prev) =>
+      prev.map((t) => {
+        if (t.id !== teamId) return t;
+        const nextAlive = patch.alive_players !== undefined ? Math.max(1, Math.min(4, patch.alive_players)) : t.alive_players;
+        const nextKnocked =
+          patch.knocked_players !== undefined
+            ? Math.max(0, Math.min(nextAlive, patch.knocked_players))
+            : Math.min(nextAlive, t.knocked_players);
+        const nextKills = patch.kills !== undefined ? Math.max(0, Math.min(50, patch.kills)) : t.kills;
+        const playerPatch = buildSyncedPlayerPatch(buildStatusesFromSampleCounts(nextAlive, nextKnocked));
+        return {
+          ...t,
+          alive_players: nextAlive,
+          knocked_players: nextKnocked,
+          kills: nextKills,
+          ...playerPatch,
+        };
+      })
+    );
+  };
+
+  const isOutOfBounds =
+    !selectedExtra &&
+    isElementOutOfBounds(activeWidget, currentWidgetGeom, previewChampionRush, previewTeams.length);
+
+  const visibleBackgroundsInFilter = useMemo(() => {
+    const builtins = BUILTIN_PREVIEW_BACKGROUNDS.filter(
+      (b) => bgCategoryFilter === 'All' || b.game_category === bgCategoryFilter || b.key === 'blank'
+    );
+    const customs = customBackgrounds.filter(
+      (b) => bgCategoryFilter === 'All' || b.game_category === bgCategoryFilter
+    );
+    return { builtins, customs };
+  }, [bgCategoryFilter, customBackgrounds]);
+
+  const previewMonitorStyle = useMemo(() => {
+    if (zoomMode === 'fit') return {};
+    const pct = Number(zoomMode) || 100;
+    const targetWidth = Math.round((1920 * pct) / 100);
+    return { width: `${targetWidth}px`, maxWidth: 'none' };
+  }, [zoomMode]);
+
+  return (
+    <div className="template-studio-workspace">
+      {/* Top Toolbar */}
+      <header className="studio-topbar">
+        <div className="studio-topbar-left">
+          <input
+            type="text"
+            value={formData.template_name}
+            onChange={(e) => setFormData((p) => ({ ...p, template_name: e.target.value }))}
+            className="studio-name-input"
+            placeholder="Template Name"
+            aria-label="Template Name"
+          />
+          <select
+            value={formData.game_preset}
+            onChange={(e) => {
+              const preset = e.target.value;
+              setFormData((p) => ({ ...p, game_preset: preset }));
+              if (preset === 'Free Fire') setLbPreviewMode('ff12');
+              else if (preset === 'BGMI') setLbPreviewMode('bgmi16');
+            }}
+            className="studio-preset-select"
+            aria-label="Game Preset"
+          >
+            <option value="Universal">Universal</option>
+            <option value="BGMI">BGMI</option>
+            <option value="Free Fire">Free Fire</option>
+          </select>
+
+          <select
+            value={selectedBgKey}
+            onChange={(e) => handleSelectBackground(e.target.value)}
+            className="studio-bg-select"
+            aria-label="Preview Background"
+            title="Preview Background (Editor-only)"
+          >
+            <optgroup label="Built-In Preview Guides">
+              {BUILTIN_PREVIEW_BACKGROUNDS.map((b) => (
+                <option key={b.key} value={b.key}>
+                  {b.label}
+                </option>
+              ))}
+            </optgroup>
+            {customBackgrounds.length > 0 && (
+              <optgroup label="Uploaded Gameplay Screenshots">
+                {customBackgrounds.map((bg) => (
+                  <option key={bg.id} value={`custom_${bg.id}`}>
+                    [{bg.game_category}] {bg.label}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+        </div>
+
+        <div className="studio-topbar-center">
+          <button
+            type="button"
+            onClick={() => setShowGrid((g) => !g)}
+            className={`studio-tool-btn ${showGrid ? 'is-on' : ''}`}
+            title="Toggle 1920x1080 Alignment Grid (Preview only)"
+          >
+            Grid: {showGrid ? 'ON' : 'OFF'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSnapToGrid((s) => !s)}
+            className={`studio-tool-btn ${snapToGrid ? 'is-on' : ''}`}
+            title="Toggle Snap-to-Grid (30px)"
+          >
+            Snap: {snapToGrid ? 'ON' : 'OFF'}
+          </button>
+
+          <select
+            value={zoomMode}
+            onChange={(e) => setZoomMode(e.target.value)}
+            className="studio-zoom-select"
+            aria-label="Preview Zoom"
+          >
+            <option value="fit">Zoom: Fit</option>
+            <option value="50">Zoom: 50%</option>
+            <option value="75">Zoom: 75%</option>
+            <option value="100">Zoom: 100% (1920px)</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={handleUndo}
+            disabled={historyPast.length === 0}
+            className="studio-tool-btn"
+            title="Undo layout change"
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            onClick={handleRedo}
+            disabled={historyFuture.length === 0}
+            className="studio-tool-btn"
+            title="Redo layout change"
+          >
+            Redo
+          </button>
+
+          <button
+            type="button"
+            onClick={handlePlayEliminationPreview}
+            className="studio-tool-btn is-accent"
+            title="Simulate Elimination Animation locally (does not trigger live events)"
+          >
+            Preview Elimination
+          </button>
+
+          {message && (
+            <span className={`studio-toast-pill ${message.type === 'error' ? 'is-error' : 'is-success'}`}>
+              {message.text}
+            </span>
+          )}
+        </div>
+
+        <div className="studio-topbar-right">
+          {editingId && (
+            <button type="button" onClick={handleResetForm} className="studio-btn-secondary">
+              + New
+            </button>
+          )}
+          <button type="button" onClick={() => setShowSavedModal(true)} className="studio-btn-secondary">
+            Saved ({templates.length})
+          </button>
+          <button type="button" onClick={handleSave} disabled={saving} className="btn-esports studio-save-btn">
+            {saving ? 'Saving...' : editingId ? 'Update Template' : 'Save Template'}
+          </button>
+        </div>
+      </header>
+
+      {/* 3-Column Studio Workspace */}
+      <div className="studio-workspace-grid">
+        {/* LEFT SIDEBAR: Overlay Elements, Extra Graphics, Preview Background Library */}
+        <aside className="studio-sidebar studio-sidebar-left">
+          <div className="studio-sidebar-scroll">
+            <div className="studio-section-head">
+              <span className="inspector-section-title">Overlay Elements</span>
+            </div>
+
+            <div className="studio-elements-list">
+              {WIDGET_META.map((w) => {
+                const isSelected = selectedCanvasId === w.key;
+                const isVis = formData.layout_geometry[w.key]?.visible !== false;
+                return (
+                  <div
+                    key={w.key}
+                    className={`studio-elem-row ${isSelected ? 'is-active' : ''}`}
+                    onClick={() => {
+                      setActiveWidget(w.key);
+                      setSelectedCanvasId(w.key);
+                      setRightTab('element');
+                    }}
+                  >
+                    <span>{w.label}</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        updateWidgetGeometry(w.key, { visible: !isVis });
+                      }}
+                      className={`studio-elem-vis-btn ${isVis ? 'is-on' : ''}`}
+                    >
+                      {isVis ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setPreviewChampionRush((p) => !p)}
+              className="studio-cr-preview-toggle"
+            >
+              <span>Preview Champion Rush Crowns</span>
+              <span>{previewChampionRush ? 'ON' : 'OFF'}</span>
+            </button>
+
+            {/* Extra Graphics */}
+            <div className="studio-section-head">
+              <span className="inspector-section-title">Extra Graphics ({formData.extra_elements.length}/5)</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => extraInputRef.current?.click()}
+              className="upload-graphic-btn"
+            >
+              <input
+                ref={extraInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                multiple
+                onChange={handleExtraImageUpload}
+                style={{ display: 'none' }}
+              />
+              + Upload PNG / Sponsor Graphic
+            </button>
+            {formData.extra_elements.map((el) => (
+              <div
+                key={el.id}
+                className={`extra-item-card ${selectedCanvasId === el.id ? 'is-selected' : ''}`}
+                onClick={() => {
+                  setSelectedCanvasId(el.id);
+                  setRightTab('element');
+                }}
+              >
+                <img src={resolveAssetUrl(el.url)} alt={el.label} className="extra-item-thumb" />
+                <input
+                  type="text"
+                  value={el.label || ''}
+                  onChange={(e) => updateExtraElement(el.id, { label: e.target.value })}
+                  className="extra-item-label"
+                  onClick={(e) => e.stopPropagation()}
+                />
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    removeExtraElement(el.id);
+                  }}
+                  className="extra-item-del"
+                  title="Delete graphic"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+
+            {/* Collapsible Preview Backgrounds Library */}
+            <div className="studio-section-head">
+              <span className="inspector-section-title">Preview Backgrounds</span>
+              <button
+                type="button"
+                onClick={() => setBgLibraryOpen((o) => !o)}
+                className="studio-btn-secondary"
+                style={{ padding: '2px 8px', fontSize: '0.68rem' }}
+              >
+                {bgLibraryOpen ? 'Hide' : 'Show'}
+              </button>
+            </div>
+
+            {bgLibraryOpen && (
+              <div className="bg-library-box">
+                <div className="bg-cat-tabs">
+                  {['Free Fire', 'BGMI', 'Other', 'All'].map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => {
+                        setBgCategoryFilter(cat);
+                        if (cat !== 'All') setUploadCategory(cat);
+                      }}
+                      className={`bg-cat-tab ${bgCategoryFilter === cat ? 'is-active' : ''}`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+
+                <label
+                  className={`bg-upload-dropzone ${bgDragOver ? 'is-dragover' : ''}`}
+                  onDragOver={(e) => { e.preventDefault(); setBgDragOver(true); }}
+                  onDragLeave={() => setBgDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setBgDragOver(false);
+                    handleUploadPreviewBackgrounds(e.dataTransfer.files);
+                  }}
+                >
+                  <span>{uploadingBgs ? 'Uploading...' : `Upload ${uploadCategory} Screenshots`}</span>
+                  <span className="bg-upload-sub">Multi-select or drag &amp; drop (PNG, JPG, WEBP)</span>
+                  <input
+                    type="file"
+                    multiple
+                    accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+                    disabled={uploadingBgs}
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      handleUploadPreviewBackgrounds(e.target.files);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+
+                <div className="bg-thumbs-grid">
+                  {visibleBackgroundsInFilter.builtins.map((b) => (
+                    <div
+                      key={b.key}
+                      onClick={() => handleSelectBackground(b.key)}
+                      className={`bg-thumb-card ${selectedBgKey === b.key ? 'is-selected' : ''}`}
+                      title={b.label}
+                    >
+                      <div className="bg-thumb-preview">
+                        {b.renderGuide ? (
+                          b.renderGuide()
+                        ) : (
+                          <span style={{ fontSize: '0.65rem', color: '#64748b' }}>DARK CANVAS</span>
+                        )}
+                      </div>
+                      <span className="bg-thumb-label">{b.label}</span>
+                    </div>
+                  ))}
+
+                  {visibleBackgroundsInFilter.customs.map((bg) => {
+                    const key = `custom_${bg.id}`;
+                    return (
+                      <div
+                        key={key}
+                        onClick={() => handleSelectBackground(key)}
+                        className={`bg-thumb-card ${selectedBgKey === key ? 'is-selected' : ''}`}
+                        title={`${bg.game_category}: ${bg.label}`}
+                      >
+                        <div className="bg-thumb-preview">
+                          <img src={resolveAssetUrl(bg.image_url)} alt={bg.label} />
+                        </div>
+                        <span className="bg-thumb-label">{bg.label}</span>
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeletePreviewBackground(e, bg.id)}
+                          className="bg-thumb-del"
+                          title="Delete uploaded preview background"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </aside>
+
+        {/* CENTER WORKSPACE: 1920x1080 Preview Canvas */}
+        <section className="studio-center-stage">
+          <div className="preview-stage-bar">
+            <div className="preview-stage-status">
+              <span className="monitor-rec-dot" />
+              <span>1920×1080 BROADCAST CANVAS</span>
+              <span style={{ color: '#64748b' }}>•</span>
+              <span style={{ color: '#94a3b8' }}>BG: {activePreviewBackground.label} (Preview Only)</span>
+            </div>
+            <span style={{ fontSize: '0.7rem', color: '#71717a', fontFamily: 'var(--font-mono)' }}>
+              Click &amp; drag elements • Drag gold corner handle to resize
+            </span>
+          </div>
+
+          <div className="preview-canvas-scroller">
+            <div className="preview-monitor-frame" style={previewMonitorStyle}>
+              <div className="studio-16x9-viewport">
+                <OverlayRenderer
+                  tournament={{
+                    tournament_name: formData.template_name || 'CHAMPIONSHIP SERIES',
+                    game_name: formData.game_preset === 'Universal' ? 'Free Fire' : formData.game_preset,
+                    current_match_number:
+                      lbPreviewMode === 'tournament' && activeTournament?.current_match_number
+                        ? activeTournament.current_match_number
+                        : 1,
+                    current_map_name:
+                      lbPreviewMode === 'tournament' && activeTournament?.current_map_name
+                        ? activeTournament.current_map_name
+                        : formData.game_preset === 'Free Fire' || lbPreviewMode === 'ff12'
+                        ? 'Bermuda'
+                        : 'Erangel',
+                    champion_rush_enabled: previewChampionRush,
+                    champion_rush_target: 100,
+                  }}
+                  template={formData}
+                  organization={organization}
+                  teams={previewTeams}
+                  matchLabel="GAME 01"
+                  stageLabel="GRAND FINALS"
+                  widgetVisibility={{
+                    hideAll: false,
+                    autoTop4Mode: false,
+                    showLeaderboard: formData.layout_geometry.leaderboard.visible,
+                    showTelemetryBar: formData.layout_geometry.telemetryBar.visible,
+                    showTop4: formData.layout_geometry.top4Box.visible,
+                    showMatchRibbon: formData.layout_geometry.matchRibbon.visible,
+                    showTournamentPill: formData.layout_geometry.tournamentPill.visible,
+                    showEliminationBanner: formData.layout_geometry.eliminationBanner.visible,
+                    showExtraGraphics: true,
+                    showTotalPts: formData.show_total_pts,
+                  }}
+                  editable={true}
+                  selectedId={selectedCanvasId}
+                  onSelectElement={(id) => {
+                    setSelectedCanvasId(id);
+                    if (WIDGET_META.some((w) => w.key === id)) {
+                      setActiveWidget(id);
+                    }
+                    setRightTab('element');
+                  }}
+                  onDragElement={handleCanvasDrag}
+                  onResizeElement={handleCanvasResize}
+                  previewBackground={activePreviewBackground}
+                  showGrid={showGrid}
+                  previewElimination={activeElimPreviewData}
+                  isPreviewAnimating={isPreviewAnimating}
+                  previewPrediction={computedPreviewPrediction}
+                  previewLbHidden={previewLbHidden}
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* RIGHT SIDEBAR: Selected Element Properties & Theme */}
+        <aside className="studio-sidebar studio-sidebar-right">
+          <div className="inspector-tabs">
+            <button
+              type="button"
+              className={`inspector-tab-btn ${rightTab === 'element' ? 'active' : ''}`}
+              onClick={() => setRightTab('element')}
+            >
+              Element Properties
+            </button>
+            <button
+              type="button"
+              className={`inspector-tab-btn ${rightTab === 'theme' ? 'active' : ''}`}
+              onClick={() => setRightTab('theme')}
+            >
+              Theme &amp; Columns
+            </button>
+          </div>
+
+          <div className="studio-sidebar-scroll">
+            {rightTab === 'element' && selectedExtra && (
+              <div className="widget-config-panel">
+                <div className="config-head-row">
+                  <span className="config-widget-name">Extra Graphic: {selectedExtra.label}</span>
+                  <button
+                    type="button"
+                    onClick={() => removeExtraElement(selectedExtra.id)}
+                    className="studio-btn-danger"
+                  >
+                    Remove
+                  </button>
+                </div>
+
+                <div className="coord-grid-2">
+                  <label className="coord-field">
+                    <span>X (0–1920)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="1920"
+                      value={selectedExtra.x ?? 0}
+                      onChange={(e) => updateExtraElement(selectedExtra.id, { x: Number(e.target.value) })}
+                      className="coord-input"
+                    />
+                  </label>
+                  <label className="coord-field">
+                    <span>Y (0–1080)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="1080"
+                      value={selectedExtra.y ?? 0}
+                      onChange={(e) => updateExtraElement(selectedExtra.id, { y: Number(e.target.value) })}
+                      className="coord-input"
+                    />
+                  </label>
+                </div>
+
+                <div className="slider-card">
+                  <div className="slider-card-head">
+                    <span>Width</span>
+                    <span className="mono-val">{selectedExtra.width ?? 180}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="40"
+                    max="720"
+                    value={selectedExtra.width ?? 180}
+                    onChange={(e) => updateExtraElement(selectedExtra.id, { width: Number(e.target.value) })}
+                    className="studio-range"
+                  />
+                </div>
+
+                <div className="slider-card">
+                  <div className="slider-card-head">
+                    <span>Opacity</span>
+                    <span className="mono-val">{Math.round((selectedExtra.opacity ?? 1) * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.1"
+                    max="1"
+                    step="0.05"
+                    value={selectedExtra.opacity ?? 1}
+                    onChange={(e) => updateExtraElement(selectedExtra.id, { opacity: Number(e.target.value) })}
+                    className="studio-range"
+                  />
+                </div>
+              </div>
+            )}
+
+            {rightTab === 'element' && !selectedExtra && (
+              <div className="widget-config-panel">
+                <div className="config-head-row">
+                  <span className="config-widget-name">
+                    {WIDGET_META.find((w) => w.key === activeWidget)?.label}
+                  </span>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      onClick={() => resetWidgetToDefault(activeWidget)}
+                      className="studio-btn-secondary"
+                      style={{ padding: '3px 8px', fontSize: '0.68rem' }}
+                    >
+                      Reset
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateWidgetGeometry(activeWidget, { visible: !currentWidgetGeom.visible })}
+                      className={`studio-elem-vis-btn ${currentWidgetGeom.visible !== false ? 'is-on' : ''}`}
+                    >
+                      {currentWidgetGeom.visible !== false ? 'Visible' : 'Hidden'}
+                    </button>
+                  </div>
+                </div>
+
+                {isOutOfBounds && (
+                  <div className="oob-warn-pill">
+                    {activeWidget === 'leaderboard'
+                      ? lbBoundsInfo.overflowsBottom
+                        ? `Complete leaderboard (${previewTeams.length} teams, ~${Math.round(lbBoundsInfo.bottom)}px bottom) exceeds 1080px canvas height. Reduce row height, spacing, scale, or raise Y.`
+                        : 'Leaderboard or external Champion Rush crown extends horizontally past the 1920px canvas.'
+                      : 'Element extends outside the 1920×1080 canvas.'}
+                  </div>
+                )}
+
+                <div className="coord-grid-2">
+                  <label className="coord-field">
+                    <span>X Position</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="1920"
+                      value={currentWidgetGeom.x ?? 0}
+                      onChange={(e) => updateWidgetGeometry(activeWidget, { x: Number(e.target.value) })}
+                      className="coord-input"
+                    />
+                  </label>
+                  <label className="coord-field">
+                    <span>Y Position</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="1080"
+                      value={currentWidgetGeom.y ?? 0}
+                      onChange={(e) => updateWidgetGeometry(activeWidget, { y: Number(e.target.value) })}
+                      className="coord-input"
+                    />
+                  </label>
+                </div>
+
+                <div className="inspector-section-title">9-Point Anchor Position</div>
+                <div className="nine-point-pad">
+                  {NINE_POINTS.map((pt) => (
+                    <button
+                      key={pt.id}
+                      type="button"
+                      onClick={() => snapWidget9Point(activeWidget, pt)}
+                      className={`nine-point-btn ${currentWidgetGeom.anchor === pt.id ? 'is-active' : ''}`}
+                    >
+                      {pt.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="slider-card">
+                  <div className="slider-card-head">
+                    <span>Scale</span>
+                    <span className="mono-val">{Math.round((currentWidgetGeom.scale ?? 1) * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.5"
+                    max="1.6"
+                    step="0.05"
+                    value={currentWidgetGeom.scale ?? 1}
+                    onChange={(e) => updateWidgetGeometry(activeWidget, { scale: Number(e.target.value) })}
+                    className="studio-range"
+                  />
+                </div>
+
+                {activeWidget === 'leaderboard' && (
+                  <>
+                    <div className="slider-card">
+                      <div className="slider-card-head">
+                        <span>Preview Roster ({previewTeams.length} Teams)</span>
+                      </div>
+                      <div className="lb-preview-mode-row">
+                        <button
+                          type="button"
+                          className={`crown-pos-btn ${lbPreviewMode === 'ff12' ? 'is-active' : ''}`}
+                          onClick={() => setLbPreviewMode('ff12')}
+                        >
+                          Free Fire (12)
+                        </button>
+                        <button
+                          type="button"
+                          className={`crown-pos-btn ${lbPreviewMode === 'bgmi16' ? 'is-active' : ''}`}
+                          onClick={() => setLbPreviewMode('bgmi16')}
+                        >
+                          BGMI (16)
+                        </button>
+                        {Array.isArray(activeTournament?.teams) && activeTournament.teams.length > 0 && (
+                          <button
+                            type="button"
+                            className={`crown-pos-btn ${lbPreviewMode === 'tournament' ? 'is-active' : ''}`}
+                            onClick={() => setLbPreviewMode('tournament')}
+                          >
+                            Roster ({activeTournament.teams.length})
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="slider-card">
+                      <div className="slider-card-head">
+                        <span>Leaderboard Width</span>
+                        <span className="mono-val">{currentWidgetGeom.width ?? 350}px</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="260"
+                        max="580"
+                        step="5"
+                        value={currentWidgetGeom.width ?? 350}
+                        onChange={(e) => updateWidgetGeometry('leaderboard', { width: Number(e.target.value) })}
+                        className="studio-range"
+                      />
+                    </div>
+
+                    <div className="coord-grid-2">
+                      <label className="coord-field">
+                        <span>Row Height (px)</span>
+                        <input
+                          type="number"
+                          min="20"
+                          max="48"
+                          value={currentWidgetGeom.rowHeight ?? 32}
+                          onChange={(e) =>
+                            updateWidgetGeometry('leaderboard', {
+                              rowHeight: Math.max(20, Math.min(48, Number(e.target.value) || 32)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                      <label className="coord-field">
+                        <span>Row Spacing (px)</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="14"
+                          value={currentWidgetGeom.rowSpacing ?? 4}
+                          onChange={(e) =>
+                            updateWidgetGeometry('leaderboard', {
+                              rowSpacing: Math.max(0, Math.min(14, Number(e.target.value) || 0)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="coord-grid-2">
+                      <label className="coord-field">
+                        <span>Font Size (px)</span>
+                        <input
+                          type="number"
+                          min="10"
+                          max="24"
+                          value={currentWidgetGeom.fontSize ?? 15}
+                          onChange={(e) =>
+                            updateWidgetGeometry('leaderboard', {
+                              fontSize: Math.max(10, Math.min(24, Number(e.target.value) || 15)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                      <label className="coord-field">
+                        <span>Logo Size (px)</span>
+                        <input
+                          type="number"
+                          min="12"
+                          max="36"
+                          value={currentWidgetGeom.logoSize ?? 22}
+                          onChange={(e) =>
+                            updateWidgetGeometry('leaderboard', {
+                              logoSize: Math.max(12, Math.min(36, Number(e.target.value) || 22)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="slider-card">
+                      <div className="slider-card-head">
+                        <span>Player Indicator Size</span>
+                        <span className="mono-val">{currentWidgetGeom.playerIndicatorSize ?? 16}px</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="10"
+                        max="26"
+                        step="1"
+                        value={currentWidgetGeom.playerIndicatorSize ?? 16}
+                        onChange={(e) =>
+                          updateWidgetGeometry('leaderboard', { playerIndicatorSize: Number(e.target.value) })
+                        }
+                        className="studio-range"
+                      />
+                    </div>
+
+                    <div className="inspector-section-title" style={{ marginTop: 4 }}>
+                      Champion Rush Crown &amp; Highlight
+                    </div>
+
+                    <div className="slider-card">
+                      <div className="slider-card-head">
+                        <span>Crown Position (External)</span>
+                      </div>
+                      <div className="crown-pos-seg">
+                        <button
+                          type="button"
+                          className={`crown-pos-btn ${(currentWidgetGeom.crownPosition || 'left') === 'left' ? 'is-active' : ''}`}
+                          onClick={() => updateWidgetGeometry('leaderboard', { crownPosition: 'left' })}
+                        >
+                          Left
+                        </button>
+                        <button
+                          type="button"
+                          className={`crown-pos-btn ${currentWidgetGeom.crownPosition === 'right' ? 'is-active' : ''}`}
+                          onClick={() => updateWidgetGeometry('leaderboard', { crownPosition: 'right' })}
+                        >
+                          Right
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="coord-grid-2">
+                      <label className="coord-field">
+                        <span>Crown Size (px)</span>
+                        <input
+                          type="number"
+                          min="12"
+                          max="36"
+                          value={currentWidgetGeom.crownSize ?? 20}
+                          onChange={(e) =>
+                            updateWidgetGeometry('leaderboard', {
+                              crownSize: Math.max(12, Math.min(36, Number(e.target.value) || 20)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                      <label className="coord-field">
+                        <span>Edge Distance (px)</span>
+                        <input
+                          type="number"
+                          min="2"
+                          max="32"
+                          value={currentWidgetGeom.crownDistance ?? 8}
+                          onChange={(e) =>
+                            updateWidgetGeometry('leaderboard', {
+                              crownDistance: Math.max(2, Math.min(32, Number(e.target.value) || 8)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="color-pickers-list">
+                      <label className="color-picker-row">
+                        <span>Crown Color</span>
+                        <div className="color-picker-right">
+                          <span className="color-hex-code">{currentWidgetGeom.crownColor || '#facc15'}</span>
+                          <input
+                            type="color"
+                            value={currentWidgetGeom.crownColor || '#facc15'}
+                            onChange={(e) => updateWidgetGeometry('leaderboard', { crownColor: e.target.value })}
+                            className="color-native-input"
+                          />
+                        </div>
+                      </label>
+                      <label className="color-picker-row">
+                        <span>Qualified Row Color</span>
+                        <div className="color-picker-right">
+                          <span className="color-hex-code">
+                            {currentWidgetGeom.qualifiedHighlightColor || '#facc15'}
+                          </span>
+                          <input
+                            type="color"
+                            value={currentWidgetGeom.qualifiedHighlightColor || '#facc15'}
+                            onChange={(e) =>
+                              updateWidgetGeometry('leaderboard', { qualifiedHighlightColor: e.target.value })
+                            }
+                            className="color-native-input"
+                          />
+                        </div>
+                      </label>
+                    </div>
+
+                    <div className="slider-card">
+                      <div className="slider-card-head">
+                        <span>Highlight Intensity</span>
+                        <span className="mono-val">
+                          {Math.round((currentWidgetGeom.qualifiedHighlightIntensity ?? 0.78) * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min="0.15"
+                        max="1.0"
+                        step="0.05"
+                        value={currentWidgetGeom.qualifiedHighlightIntensity ?? 0.78}
+                        onChange={(e) =>
+                          updateWidgetGeometry('leaderboard', {
+                            qualifiedHighlightIntensity: Number(e.target.value),
+                          })
+                        }
+                        className="studio-range"
+                      />
+                    </div>
+
+                    <div className="slider-card">
+                      <div className="slider-card-head">
+                        <span>Slide Animation Direction</span>
+                        <span className="mono-val">
+                          {(currentWidgetGeom.animationDirection || 'auto').toUpperCase()}
+                        </span>
+                      </div>
+                      <div className="crown-pos-seg">
+                        {[
+                          { id: 'auto', label: 'Auto' },
+                          { id: 'left', label: 'Left' },
+                          { id: 'right', label: 'Right' },
+                        ].map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            className={`crown-pos-btn ${(currentWidgetGeom.animationDirection || 'auto') === opt.id ? 'is-active' : ''}`}
+                            onClick={() => updateWidgetGeometry('leaderboard', { animationDirection: opt.id })}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setPreviewLbHidden((h) => !h)}
+                      className="studio-btn-secondary"
+                      style={{ width: '100%', padding: '6px 10px', fontSize: '0.72rem' }}
+                    >
+                      {previewLbHidden ? 'Preview Leaderboard: Slide In' : 'Preview Leaderboard: Slide Out'}
+                    </button>
+
+                    <label className="auto-top4-row">
+                      <input
+                        type="checkbox"
+                        checked={formData.layout_geometry.autoTop4Mode !== false}
+                        onChange={(e) =>
+                          setFormData((p) => ({
+                            ...p,
+                            layout_geometry: { ...p.layout_geometry, autoTop4Mode: e.target.checked },
+                          }))
+                        }
+                      />
+                      <span>Auto-Switch to Top-4 Strip (&lt;= 4 Squads)</span>
+                    </label>
+                  </>
+                )}
+
+                {activeWidget === 'top4Box' && (
+                  <>
+                    <div className="slider-card">
+                      <div className="slider-card-head">
+                        <span>Show Win Percentage</span>
+                        <button
+                          type="button"
+                          className={`crown-pos-btn ${currentWidgetGeom.showWinPercentage !== false ? 'is-active' : ''}`}
+                          onClick={() =>
+                            updateWidgetGeometry('top4Box', {
+                              showWinPercentage: !(currentWidgetGeom.showWinPercentage !== false),
+                            })
+                          }
+                        >
+                          {currentWidgetGeom.showWinPercentage !== false ? 'ON' : 'OFF'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="coord-grid-2">
+                      <label className="coord-field">
+                        <span>Pct Size (px)</span>
+                        <input
+                          type="number"
+                          min="10"
+                          max="28"
+                          value={currentWidgetGeom.pctFontSize ?? 16}
+                          onChange={(e) =>
+                            updateWidgetGeometry('top4Box', {
+                              pctFontSize: Math.max(10, Math.min(28, Number(e.target.value) || 16)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                      <label className="coord-field">
+                        <span>Pct Spacing (px)</span>
+                        <input
+                          type="number"
+                          min="4"
+                          max="24"
+                          value={currentWidgetGeom.pctSpacing ?? 10}
+                          onChange={(e) =>
+                            updateWidgetGeometry('top4Box', {
+                              pctSpacing: Math.max(4, Math.min(24, Number(e.target.value) || 10)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="color-pickers-list">
+                      <label className="color-picker-row">
+                        <span>Percentage Text Color</span>
+                        <div className="color-picker-right">
+                          <span className="color-hex-code">{currentWidgetGeom.pctColor || '#38bdf8'}</span>
+                          <input
+                            type="color"
+                            value={currentWidgetGeom.pctColor || '#38bdf8'}
+                            onChange={(e) => updateWidgetGeometry('top4Box', { pctColor: e.target.value })}
+                            className="color-native-input"
+                          />
+                        </div>
+                      </label>
+                    </div>
+
+                    <div className="slider-card">
+                      <div className="slider-card-head">
+                        <span>Preview Remaining Teams</span>
+                        <span className="mono-val">SAMPLE DATA</span>
+                      </div>
+                      <div className="crown-pos-seg">
+                        {[4, 3, 2].map((cnt) => (
+                          <button
+                            key={cnt}
+                            type="button"
+                            className={`crown-pos-btn ${wpPreviewCount === cnt ? 'is-active' : ''}`}
+                            onClick={() => setWpPreviewCount(cnt)}
+                          >
+                            {cnt} Teams
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="wp-sim-box">
+                      <div className="wp-sim-head">Simulate Squad Stats (Sample Only)</div>
+                      {wpSampleTeams.slice(0, wpPreviewCount).map((st) => (
+                        <div key={st.id} className="wp-sim-row">
+                          <span className="wp-sim-tag">{st.team_tag}</span>
+                          <label className="wp-sim-ctrl">
+                            <span>Alive</span>
+                            <input
+                              type="number"
+                              min="1"
+                              max="4"
+                              value={st.alive_players}
+                              onChange={(e) =>
+                                updateWpSampleTeam(st.id, { alive_players: parseInt(e.target.value, 10) || 1 })
+                              }
+                            />
+                          </label>
+                          <label className="wp-sim-ctrl">
+                            <span>Knock</span>
+                            <input
+                              type="number"
+                              min="0"
+                              max={st.alive_players}
+                              value={st.knocked_players}
+                              onChange={(e) =>
+                                updateWpSampleTeam(st.id, { knocked_players: parseInt(e.target.value, 10) || 0 })
+                              }
+                            />
+                          </label>
+                          <label className="wp-sim-ctrl">
+                            <span>Kills</span>
+                            <input
+                              type="number"
+                              min="0"
+                              max="50"
+                              value={st.kills}
+                              onChange={(e) =>
+                                updateWpSampleTeam(st.id, { kills: parseInt(e.target.value, 10) || 0 })
+                              }
+                            />
+                          </label>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+
+                {activeWidget === 'matchRibbon' && (
+                  <>
+                    <div className="coord-grid-2">
+                      <label className="coord-field">
+                        <span>Width (px)</span>
+                        <input
+                          type="number"
+                          min="140"
+                          max="540"
+                          value={currentWidgetGeom.width ?? 260}
+                          onChange={(e) =>
+                            updateWidgetGeometry('matchRibbon', {
+                              width: Math.max(140, Math.min(540, Number(e.target.value) || 260)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                      <label className="coord-field">
+                        <span>Height (px)</span>
+                        <input
+                          type="number"
+                          min="44"
+                          max="180"
+                          value={currentWidgetGeom.height ?? 76}
+                          onChange={(e) =>
+                            updateWidgetGeometry('matchRibbon', {
+                              height: Math.max(44, Math.min(180, Number(e.target.value) || 76)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="coord-grid-2">
+                      <label className="coord-field">
+                        <span>Logo Size (px)</span>
+                        <input
+                          type="number"
+                          min="20"
+                          max="120"
+                          value={currentWidgetGeom.logoSize ?? 48}
+                          onChange={(e) =>
+                            updateWidgetGeometry('matchRibbon', {
+                              logoSize: Math.max(20, Math.min(120, Number(e.target.value) || 48)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                      <label className="coord-field">
+                        <span>Padding (px)</span>
+                        <input
+                          type="number"
+                          min="4"
+                          max="32"
+                          value={currentWidgetGeom.padding ?? 12}
+                          onChange={(e) =>
+                            updateWidgetGeometry('matchRibbon', {
+                              padding: Math.max(4, Math.min(32, Number(e.target.value) || 12)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="coord-grid-2">
+                      <label className="coord-field">
+                        <span>Game Font (px)</span>
+                        <input
+                          type="number"
+                          min="11"
+                          max="44"
+                          value={currentWidgetGeom.gameFontSize ?? 22}
+                          onChange={(e) =>
+                            updateWidgetGeometry('matchRibbon', {
+                              gameFontSize: Math.max(11, Math.min(44, Number(e.target.value) || 22)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                      <label className="coord-field">
+                        <span>Map Font (px)</span>
+                        <input
+                          type="number"
+                          min="9"
+                          max="30"
+                          value={currentWidgetGeom.mapFontSize ?? 13}
+                          onChange={(e) =>
+                            updateWidgetGeometry('matchRibbon', {
+                              mapFontSize: Math.max(9, Math.min(30, Number(e.target.value) || 13)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="slider-card">
+                      <div className="slider-card-head">
+                        <span>Logo–Text Spacing</span>
+                        <span className="mono-val">{currentWidgetGeom.gap ?? 12}px</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="4"
+                        max="32"
+                        step="1"
+                        value={currentWidgetGeom.gap ?? 12}
+                        onChange={(e) => updateWidgetGeometry('matchRibbon', { gap: Number(e.target.value) })}
+                        className="studio-range"
+                      />
+                    </div>
+
+                    <div className="slider-card">
+                      <div className="slider-card-head">
+                        <span>Ribbon Opacity</span>
+                        <span className="mono-val">{Math.round((currentWidgetGeom.bgOpacity ?? 0.94) * 100)}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="0.2"
+                        max="1"
+                        step="0.02"
+                        value={currentWidgetGeom.bgOpacity ?? 0.94}
+                        onChange={(e) => updateWidgetGeometry('matchRibbon', { bgOpacity: Number(e.target.value) })}
+                        className="studio-range"
+                      />
+                    </div>
+
+                    <div className="color-pickers-list">
+                      <label className="color-picker-row">
+                        <span>Background Color</span>
+                        <div className="color-picker-right">
+                          <span className="color-hex-code">
+                            {currentWidgetGeom.bgColor || themeColors.rowBgColor}
+                          </span>
+                          <input
+                            type="color"
+                            value={currentWidgetGeom.bgColor || themeColors.rowBgColor}
+                            onChange={(e) => updateWidgetGeometry('matchRibbon', { bgColor: e.target.value })}
+                            className="color-native-input"
+                          />
+                        </div>
+                      </label>
+                      <label className="color-picker-row">
+                        <span>Text Color</span>
+                        <div className="color-picker-right">
+                          <span className="color-hex-code">
+                            {currentWidgetGeom.textColor || themeColors.textColor}
+                          </span>
+                          <input
+                            type="color"
+                            value={currentWidgetGeom.textColor || themeColors.textColor}
+                            onChange={(e) => updateWidgetGeometry('matchRibbon', { textColor: e.target.value })}
+                            className="color-native-input"
+                          />
+                        </div>
+                      </label>
+                      <label className="color-picker-row">
+                        <span>Accent / Game Color</span>
+                        <div className="color-picker-right">
+                          <span className="color-hex-code">
+                            {currentWidgetGeom.accentColor || themeColors.accentColor}
+                          </span>
+                          <input
+                            type="color"
+                            value={currentWidgetGeom.accentColor || themeColors.accentColor}
+                            onChange={(e) => updateWidgetGeometry('matchRibbon', { accentColor: e.target.value })}
+                            className="color-native-input"
+                          />
+                        </div>
+                      </label>
+                      <label className="color-picker-row">
+                        <span>Border Color</span>
+                        <div className="color-picker-right">
+                          <span className="color-hex-code">
+                            {currentWidgetGeom.borderColor || themeColors.accentColor}
+                          </span>
+                          <input
+                            type="color"
+                            value={currentWidgetGeom.borderColor || themeColors.accentColor}
+                            onChange={(e) => updateWidgetGeometry('matchRibbon', { borderColor: e.target.value })}
+                            className="color-native-input"
+                          />
+                        </div>
+                      </label>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateWidgetGeometry('matchRibbon', {
+                          bgColor: null,
+                          textColor: null,
+                          accentColor: null,
+                          borderColor: null,
+                        })
+                      }
+                      className="studio-btn-secondary"
+                      style={{ width: '100%', padding: '6px 10px', fontSize: '0.72rem' }}
+                    >
+                      Sync Ribbon Colors with Theme
+                    </button>
+                  </>
+                )}
+
+                {activeWidget === 'eliminationBanner' && (
+                  <>
+                    <div className="slider-card">
+                      <div className="slider-card-head">
+                        <span>Graphic Width</span>
+                        <span className="mono-val">{currentWidgetGeom.width ?? 680}px</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="420"
+                        max="1200"
+                        step="10"
+                        value={currentWidgetGeom.width ?? 680}
+                        onChange={(e) =>
+                          updateWidgetGeometry('eliminationBanner', {
+                            width: Number(e.target.value),
+                            photoWidth: Math.min(Number(e.target.value), currentWidgetGeom.photoWidth ?? 640),
+                          })
+                        }
+                        className="studio-range"
+                      />
+                    </div>
+
+                    <div className="coord-grid-2">
+                      <label className="coord-field">
+                        <span>Photo Width</span>
+                        <input
+                          type="number"
+                          min="240"
+                          max="1200"
+                          value={currentWidgetGeom.photoWidth ?? 640}
+                          onChange={(e) =>
+                            updateWidgetGeometry('eliminationBanner', {
+                              photoWidth: Math.max(200, Math.min(1200, Number(e.target.value) || 640)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                      <label className="coord-field">
+                        <span>Photo Height</span>
+                        <input
+                          type="number"
+                          min="120"
+                          max="560"
+                          value={currentWidgetGeom.photoHeight ?? 280}
+                          onChange={(e) =>
+                            updateWidgetGeometry('eliminationBanner', {
+                              photoHeight: Math.max(100, Math.min(600, Number(e.target.value) || 280)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="coord-grid-2">
+                      <label className="coord-field">
+                        <span>Strip Height</span>
+                        <input
+                          type="number"
+                          min="50"
+                          max="140"
+                          value={currentWidgetGeom.stripHeight ?? 74}
+                          onChange={(e) =>
+                            updateWidgetGeometry('eliminationBanner', {
+                              stripHeight: Math.max(48, Math.min(140, Number(e.target.value) || 74)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                      <label className="coord-field">
+                        <span>Logo Size</span>
+                        <input
+                          type="number"
+                          min="28"
+                          max="96"
+                          value={currentWidgetGeom.logoSize ?? 48}
+                          onChange={(e) =>
+                            updateWidgetGeometry('eliminationBanner', {
+                              logoSize: Math.max(24, Math.min(96, Number(e.target.value) || 48)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="coord-grid-2">
+                      <label className="coord-field">
+                        <span>Text Size (px)</span>
+                        <input
+                          type="number"
+                          min="14"
+                          max="40"
+                          value={currentWidgetGeom.textSize ?? 22}
+                          onChange={(e) =>
+                            updateWidgetGeometry('eliminationBanner', {
+                              textSize: Math.max(12, Math.min(42, Number(e.target.value) || 22)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                      <label className="coord-field">
+                        <span>Duration (ms)</span>
+                        <input
+                          type="number"
+                          min="2000"
+                          max="10000"
+                          step="250"
+                          value={currentWidgetGeom.durationMs ?? 4000}
+                          onChange={(e) =>
+                            updateWidgetGeometry('eliminationBanner', {
+                              durationMs: Math.max(2000, Math.min(10000, Number(e.target.value) || 4000)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="slider-card">
+                      <div className="slider-card-head">
+                        <span>Preview Team / Aspect Test</span>
+                      </div>
+                      <select
+                        value={elimPreviewPresetId}
+                        onChange={(e) => setElimPreviewPresetId(e.target.value)}
+                        className="studio-preset-select"
+                        style={{ width: '100%' }}
+                      >
+                        <optgroup label="Built-In Aspect Ratio & Fallback Samples">
+                          {SAMPLE_ELIMINATION_PRESETS.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                        {realTournamentTeams.length > 0 && (
+                          <optgroup label="Your Tournament Teams">
+                            {realTournamentTeams.map((rt) => (
+                              <option key={rt.id} value={`real_${rt.id}`}>
+                                {rt.team_name} [{rt.team_tag}]
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                      </select>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handlePlayEliminationPreview}
+                      className="btn-esports"
+                      style={{ width: '100%', padding: '8px 12px', fontSize: '0.78rem' }}
+                    >
+                      {isPreviewAnimating ? 'Playing Elimination Animation...' : 'Preview Elimination Animation'}
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+
+            {rightTab === 'theme' && (
+              <>
+                <div className="inspector-section-title">Pro Color Presets</div>
+                <div className="pro-themes-grid">
+                  {PRO_THEMES.map((theme) => {
+                    const isSelected =
+                      themeColors.accentColor === theme.accentColor &&
+                      themeColors.rowBgColor === theme.rowBgColor;
+                    return (
+                      <button
+                        key={theme.id}
+                        type="button"
+                        onClick={() => applyThemePreset(theme)}
+                        className={`pro-theme-card ${isSelected ? 'is-active' : ''}`}
+                      >
+                        <div className="theme-swatches-preview">
+                          <span style={{ background: theme.rowBgColor }} />
+                          <span style={{ background: theme.accentColor }} />
+                          <span style={{ background: theme.aliveBarColor }} />
+                        </div>
+                        <span className="pro-theme-name">{theme.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="inspector-section-title">Custom Colors</div>
+                <div className="color-pickers-list">
+                  {[
+                    { key: 'accentColor', label: 'Header & Accent' },
+                    { key: 'rowBgColor', label: 'Row Background' },
+                    { key: 'textColor', label: 'Text & Numbers' },
+                    { key: 'aliveBarColor', label: 'Alive Status Bars' },
+                  ].map((item) => (
+                    <label key={item.key} className="color-picker-row">
+                      <span>{item.label}</span>
+                      <div className="color-picker-right">
+                        <span className="color-hex-code">{themeColors[item.key]}</span>
+                        <input
+                          type="color"
+                          value={themeColors[item.key]}
+                          onChange={(e) => updateThemeColor(item.key, e.target.value)}
+                          className="color-native-input"
+                        />
+                      </div>
+                    </label>
+                  ))}
+                </div>
+
+                <div className="slider-card">
+                  <div className="slider-card-head">
+                    <span>Background Opacity</span>
+                    <span className="mono-val">{Math.round(formData.bg_opacity * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.4"
+                    max="1"
+                    step="0.02"
+                    value={formData.bg_opacity}
+                    onChange={(e) => setFormData((p) => ({ ...p, bg_opacity: Number(e.target.value) }))}
+                    className="studio-range"
+                  />
+                </div>
+
+                <div className="inspector-section-title">Leaderboard Columns</div>
+                <div className="column-pills-grid">
+                  {[
+                    { key: 'show_rank', label: 'Rank' },
+                    { key: 'show_logo', label: 'Logo' },
+                    { key: 'show_alive_dots', label: 'Alive Bars' },
+                    { key: 'show_kills', label: 'Kills' },
+                    { key: 'show_total_pts', label: 'Total Points' },
+                  ].map((col) => (
+                    <button
+                      key={col.key}
+                      type="button"
+                      onClick={() => setFormData((p) => ({ ...p, [col.key]: !p[col.key] }))}
+                      className={`column-pill-btn ${formData[col.key] ? 'is-on' : ''}`}
+                    >
+                      {col.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </aside>
+      </div>
+
+      {/* Saved Templates Modal */}
+      {showSavedModal && (
+        <div className="studio-modal-backdrop" onClick={() => setShowSavedModal(false)}>
+          <div className="studio-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="studio-modal-head">
+              <h3>Saved Templates ({templates.length})</h3>
+              <button type="button" onClick={() => setShowSavedModal(false)} className="studio-modal-close">
+                ×
+              </button>
+            </div>
+            <div className="studio-modal-body">
+              {loading ? (
+                <div style={{ padding: 24, textAlign: 'center' }}>Loading templates...</div>
+              ) : templates.length === 0 ? (
+                <p className="empty-graphics-note">No saved templates yet.</p>
+              ) : (
+                <div className="saved-templates-list">
+                  {templates.map((tmpl) => (
+                    <div key={tmpl.id} className={`saved-template-row ${editingId === tmpl.id ? 'is-active' : ''}`}>
+                      <div>
+                        <div className="saved-tmpl-name">{tmpl.template_name}</div>
+                        <div className="saved-tmpl-meta">
+                          {tmpl.game_preset || 'Universal'} • {tmpl.extra_elements?.length || 0} graphics
+                        </div>
+                      </div>
+                      <div className="saved-tmpl-actions">
+                        <button type="button" onClick={() => handleLoadTemplate(tmpl)} className="studio-btn-secondary">
+                          Load
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTemplate(tmpl.id, tmpl.template_name)}
+                          className="studio-btn-danger"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default TemplateBuilder;

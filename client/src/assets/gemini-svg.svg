@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="cpShieldBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3b1d8c" />
+      <stop offset="100%" stop-color="#120833" />
+    </linearGradient>
+    <linearGradient id="cpGold" x1="14" y1="14" x2="50" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffe44d" />
+      <stop offset="100%" stop-color="#e09400" />
+    </linearGradient>
+  </defs>
+  
+  <polygon points="15,4 49,4 60,15 60,49 49,60 15,60 4,49 4,15" fill="url(#cpShieldBg)" stroke="url(#cpGold)" stroke-width="4" />
+  
+  <polygon points="19,45 26,19 33,19 26,45" fill="url(#cpGold)" />
+  <polygon points="31,45 38,15 45,15 38,45" fill="#ffffff" />
+  
+  <circle cx="48" cy="21" r="4.5" fill="#ff2a55" />
+</svg>
