@@ -62,10 +62,7 @@ router.get('/:streamKey', async (req, res) => {
           tournament.prediction_enabled === null || tournament.prediction_enabled === undefined
             ? true
             : Boolean(tournament.prediction_enabled),
-        respawn_enabled:
-          tournament.respawn_enabled === null || tournament.respawn_enabled === undefined
-            ? true
-            : Boolean(tournament.respawn_enabled),
+        respawn_enabled: true,
         champion_team_id: tournament.champion_team_id ? Number(tournament.champion_team_id) : null,
         champion_match_number: tournament.champion_match_number ? Number(tournament.champion_match_number) : null,
         completed_at: tournament.completed_at || null,

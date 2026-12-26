@@ -94,7 +94,6 @@ const ControlPanel = () => {
 
   const [victoryAnimationEnabled, setVictoryAnimationEnabled] = useState(true);
   const [predictionEnabled, setPredictionEnabled] = useState(true);
-  const [respawnEnabled, setRespawnEnabled] = useState(true);
   const [livePrediction, setLivePrediction] = useState(null);
   const [widgetVisibility, setWidgetVisibility] = useState({
     hideAll: false,
@@ -169,7 +168,6 @@ const ControlPanel = () => {
     toggleVictoryAnimation,
     toggleWinPrediction,
     sendPlayerLifecycleAction,
-    toggleRespawnEnabled,
     syncTimer,
     toggleOverallBoard,
     declareMatchWinner,
@@ -202,9 +200,6 @@ const ControlPanel = () => {
         }
         if (t.prediction_enabled !== undefined) {
           setPredictionEnabled(Boolean(t.prediction_enabled));
-        }
-        if (t.respawn_enabled !== undefined) {
-          setRespawnEnabled(Boolean(t.respawn_enabled));
         }
         if (t.stream_key) {
           overlayApi
@@ -330,14 +325,6 @@ const ControlPanel = () => {
       }
     };
 
-    const handleRespawnToggled = (data) => {
-      if (data?.respawnEnabled !== undefined) {
-        const nextResp = Boolean(data.respawnEnabled);
-        setRespawnEnabled(nextResp);
-        setTournament((prev) => (prev ? { ...prev, respawn_enabled: nextResp } : prev));
-      }
-    };
-
     const handleLifecycleRejected = (data) => {
       showToast('error', data?.message || 'Player transition rejected by match rules.');
       loadTournament(true);
@@ -373,9 +360,6 @@ const ControlPanel = () => {
         if (controls.predictionEnabled !== undefined) {
           setPredictionEnabled(Boolean(controls.predictionEnabled));
         }
-        if (controls.respawnEnabled !== undefined) {
-          setRespawnEnabled(Boolean(controls.respawnEnabled));
-        }
         if (controls.hideAll === false) {
           clearAllAnimations();
         }
@@ -408,9 +392,6 @@ const ControlPanel = () => {
       }
       if (updatedControls.predictionEnabled !== undefined) {
         setPredictionEnabled(Boolean(updatedControls.predictionEnabled));
-      }
-      if (updatedControls.respawnEnabled !== undefined) {
-        setRespawnEnabled(Boolean(updatedControls.respawnEnabled));
       }
     };
 
@@ -452,7 +433,6 @@ const ControlPanel = () => {
     const unsubscribeVictoryToggle = on('victory_animation_toggled', handleVictoryAnimToggled);
     const unsubscribePrediction = on('prediction_updated', handlePredictionUpdated);
     const unsubscribePredToggle = on('prediction_toggled', handlePredictionToggled);
-    const unsubscribeRespawnToggle = on('respawn_enabled_toggled', handleRespawnToggled);
     const unsubscribeLifecycleRejected = on('player_lifecycle_rejected', handleLifecycleRejected);
     const unsubscribeCleared = on('animations_cleared', handleAnimationsCleared);
     const unsubscribeLocked = on('tournament_locked', handleTournamentLocked);
@@ -478,7 +458,6 @@ const ControlPanel = () => {
       unsubscribeVictoryToggle();
       unsubscribePrediction();
       unsubscribePredToggle();
-      unsubscribeRespawnToggle();
       unsubscribeLifecycleRejected();
       unsubscribeCleared();
       unsubscribeLocked();
@@ -930,10 +909,6 @@ const ControlPanel = () => {
         showToast('error', `Slot #${team.slot_number} is eliminated. Click REVIVE to restore squad.`);
         return;
       }
-      if (!respawnEnabled) {
-        showToast('error', 'Respawn/Recall is disabled under current tournament rules.');
-        return;
-      }
       handlePlayerLifecycleAction(team, playerIndex, 'RESPAWN', null, PLAYER_STATUS.ELIMINATED);
     }
   };
@@ -1030,25 +1005,6 @@ const ControlPanel = () => {
       if (res.data?.prediction) setLivePrediction(res.data.prediction);
     } catch (err) {
       showToast('error', err.response?.data?.error || 'Failed to update win prediction toggle');
-    }
-  };
-
-  const handleToggleRespawn = async () => {
-    if (!permissions.can_manage_players && !permissions.can_manage_overlay) {
-      alert('Permission Denied: You do not have permission to modify respawn rules.');
-      return;
-    }
-    if (!tournament) return;
-    const nextRespawn = !respawnEnabled;
-    setRespawnEnabled(nextRespawn);
-    setTournament((prev) => (prev ? { ...prev, respawn_enabled: nextRespawn } : prev));
-    if (tournament.stream_key) {
-      toggleRespawnEnabled(tournament.stream_key, nextRespawn);
-    }
-    try {
-      await tournamentsApi.toggleRespawn(tournament.id, nextRespawn);
-    } catch (err) {
-      showToast('error', err.response?.data?.error || 'Failed to update respawn rules');
     }
   };
 
@@ -1405,7 +1361,7 @@ const ControlPanel = () => {
 
           <div className="cp-mouse-legend" aria-label="Player Mouse Controls">
             <span>
-              <strong>L-Click:</strong> ALV/KNK→Eliminate • ELM→{respawnEnabled ? 'Respawn' : 'Locked'}
+              <strong>L-Click:</strong> ALV/KNK→Eliminate • ELM→Revive/Respawn
             </span>
             <span className="cp-legend-sep">|</span>
             <span>
@@ -1533,7 +1489,7 @@ const ControlPanel = () => {
                             : 'is-alive';
                       const leftHint =
                         pStatus === PLAYER_STATUS.ELIMINATED
-                          ? (respawnEnabled && !isEliminated ? 'Respawn' : 'Locked')
+                          ? (!isEliminated ? 'Revive / Respawn' : 'Locked (Squad Eliminated)')
                           : 'Eliminate';
                       const rightHint =
                         pStatus === PLAYER_STATUS.ALIVE
@@ -1737,24 +1693,6 @@ const ControlPanel = () => {
               </span>
               <span className={`cp-toggle-pill ${predictionEnabled ? 'is-on' : 'is-off'}`}>
                 {predictionEnabled ? 'ON' : 'OFF'}
-              </span>
-            </button>
-
-            {/* Dedicated Respawn / Recall Rules Toggle */}
-            <button
-              type="button"
-              onClick={handleToggleRespawn}
-              className={`trigger-switch-btn cp-victory-anim-toggle ${respawnEnabled ? 'is-on' : 'is-off'}`}
-              disabled={!permissions.can_manage_players && !permissions.can_manage_overlay}
-              style={{
-                opacity: permissions.can_manage_players || permissions.can_manage_overlay ? 1 : 0.45,
-                cursor: permissions.can_manage_players || permissions.can_manage_overlay ? 'pointer' : 'not-allowed',
-              }}
-              title="Enable or disable individual Respawn / Recall actions under match rules"
-            >
-              <span>Respawn / Recall Rules</span>
-              <span className={`cp-toggle-pill ${respawnEnabled ? 'is-on' : 'is-off'}`}>
-                {respawnEnabled ? 'ON' : 'OFF'}
               </span>
             </button>
 

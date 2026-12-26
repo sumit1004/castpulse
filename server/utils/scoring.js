@@ -26,10 +26,7 @@ export function serializeTournamentMeta(tournament) {
     tournament.prediction_enabled === null || tournament.prediction_enabled === undefined
       ? true
       : Boolean(tournament.prediction_enabled);
-  const respawnEnabled =
-    tournament.respawn_enabled === null || tournament.respawn_enabled === undefined
-      ? true
-      : Boolean(tournament.respawn_enabled);
+  const respawnEnabled = true;
 
   return {
     ...tournament,

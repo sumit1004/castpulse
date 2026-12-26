@@ -80,7 +80,6 @@ const TournamentFormModal = ({
     placement_points: [...BGMI_DEFAULT_POINTS],
     champion_rush_enabled: false,
     champion_rush_target: '',
-    respawn_enabled: true,
   });
 
   const [roster, setRoster] = useState(() =>
@@ -189,7 +188,6 @@ const TournamentFormModal = ({
             placement_points: paddedPts,
             champion_rush_enabled: Boolean(t.champion_rush_enabled),
             champion_rush_target: t.champion_rush_target ? String(t.champion_rush_target) : '',
-            respawn_enabled: t.respawn_enabled === undefined ? true : Boolean(t.respawn_enabled),
           });
 
           const sortedTeams = [...(t.teams || [])].sort(
@@ -234,7 +232,6 @@ const TournamentFormModal = ({
             stage_label: 'GRAND FINALS',
             placement_points: [...BGMI_DEFAULT_POINTS],
             champion_rush_enabled: false,
-            respawn_enabled: true,
             champion_rush_target: '',
           });
           setRoster(Array.from({ length: 16 }, (_, i) => createEmptyTeamSlot(i + 1)));
@@ -826,7 +823,6 @@ const TournamentFormModal = ({
       data.append('kill_point_value', String(Math.max(0, parseInt(formData.kill_point_value, 10) || 0)));
       data.append('current_map_name', formData.current_map_name);
       data.append('placement_points_json', JSON.stringify(formData.placement_points));
-      data.append('respawn_enabled', String(Boolean(formData.respawn_enabled)));
 
       if (!isEdit) {
         data.append('current_match_number', String(formData.current_match_number));
@@ -1202,36 +1198,6 @@ const TournamentFormModal = ({
                         </span>
                       </div>
                     )}
-                  </div>
-
-                  {/* Respawn / Recall Rules Configuration */}
-                  <div className={`tfm-cr-card ${formData.respawn_enabled ? 'is-enabled' : ''}`}>
-                    <div className="tfm-cr-head">
-                      <div className="tfm-cr-title-row">
-                        <span className="tfm-cr-title">Player Respawn / Recall Rules</span>
-                        <span className="tfm-cr-badge">
-                          {formData.respawn_enabled ? 'RESPAWN ALLOWED' : 'NO RESPAWN'}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setFormData((p) => ({
-                            ...p,
-                            respawn_enabled: !p.respawn_enabled,
-                          }))
-                        }
-                        className={`tfm-toggle-btn ${formData.respawn_enabled ? 'is-on' : ''}`}
-                      >
-                        <span className="tfm-toggle-dot" />
-                        <span>Respawn / Recall: {formData.respawn_enabled ? 'ON' : 'OFF'}</span>
-                      </button>
-                    </div>
-                    <p className="tfm-cr-helper">
-                      {formData.respawn_enabled
-                        ? 'Permits eliminated players on surviving teams to return via BGMI Recall Tower or Free Fire Revival while preserving prior kills and completed match history.'
-                        : 'Disables individual player respawn/recall transitions during live matches (hardcore elimination rules).'}
-                    </p>
                   </div>
                 </>
               )}

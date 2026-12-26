@@ -484,10 +484,6 @@ export async function applyPlayerLifecycleTransitionTx(
       currentVersion,
     };
   }
-  const respawnEnabled =
-    lockedTourney.respawn_enabled === null || lockedTourney.respawn_enabled === undefined
-      ? true
-      : Boolean(lockedTourney.respawn_enabled);
 
   let nextStatus = null;
   let eventType = normalizedAction;
@@ -526,13 +522,6 @@ export async function applyPlayerLifecycleTransitionTx(
     nextStatus = PLAYER_STATUS.ELIMINATED;
     momentumType = 'death';
   } else if (normalizedAction === 'RESPAWN') {
-    if (!respawnEnabled) {
-      return {
-        valid: false,
-        code: 'RESPAWN_DISABLED',
-        message: 'Respawn/Recall is disabled under current tournament game rules.',
-      };
-    }
     if (fromStatus !== PLAYER_STATUS.ELIMINATED) {
       return {
         valid: false,
