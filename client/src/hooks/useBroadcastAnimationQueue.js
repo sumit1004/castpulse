@@ -12,16 +12,18 @@ export const PRESENTATION_STATES = {
   VICTORY_PLAYING: 'VICTORY_PLAYING',
   CHAMPIONSHIP_PLAYING: 'CHAMPIONSHIP_PLAYING',
   WINNER_STATS_PLAYING: 'WINNER_STATS_PLAYING',
+  TOP3_PLAYING: 'TOP3_PLAYING',
   MATCH_ENDED_HIDDEN: 'MATCH_ENDED_HIDDEN',
 };
 
-const DEFAULT_ELIMINATION_DURATION_MS = 4000;
-const DEFAULT_KILL_LEADER_DURATION_MS = 2500;
-const DEFAULT_MAP_INTRO_DURATION_MS = 4500;
-const DEFAULT_WINNER_STATS_DURATION_MS = 6000;
+const DEFAULT_ELIMINATION_DURATION_MS = 5000;
+const DEFAULT_KILL_LEADER_DURATION_MS = 5000;
+const DEFAULT_MAP_INTRO_DURATION_MS = 8000;
+const DEFAULT_WINNER_STATS_DURATION_MS = 12000;
+const DEFAULT_TOP3_DURATION_MS = 12000;
 export const FINAL_ELIMINATION_DURATION_MS = 1000;
-const MATCH_VICTORY_DURATION_MS = 4400;
-const CHAMPION_RUSH_VICTORY_DURATION_MS = 5600;
+const MATCH_VICTORY_DURATION_MS = 10000;
+const CHAMPION_RUSH_VICTORY_DURATION_MS = 10000;
 
 function isHudVisiblePresentationState(stateName) {
   return stateName === PRESENTATION_STATES.READY || stateName === PRESENTATION_STATES.LIVE_HUD;
@@ -34,7 +36,8 @@ export function isCinematicPresentationState(stateName) {
     stateName === PRESENTATION_STATES.BLACK_TRANSITION ||
     stateName === PRESENTATION_STATES.VICTORY_PLAYING ||
     stateName === PRESENTATION_STATES.CHAMPIONSHIP_PLAYING ||
-    stateName === PRESENTATION_STATES.WINNER_STATS_PLAYING
+    stateName === PRESENTATION_STATES.WINNER_STATS_PLAYING ||
+    stateName === PRESENTATION_STATES.TOP3_PLAYING
   );
 }
 
@@ -75,24 +78,35 @@ export function useBroadcastAnimationQueue(
     winnerStatsEnabled = false,
     winnerStatsDurationMs = DEFAULT_WINNER_STATS_DURATION_MS,
     teamElimAnimEnabled = true,
+    graphicsTiming = null,
   } = {}
 ) {
   const safeElimDuration = Math.max(
-    2000,
-    Math.min(10000, Number(eliminationDurationMs) || DEFAULT_ELIMINATION_DURATION_MS)
+    1000,
+    Math.min(120000, Number(graphicsTiming?.teamElimination?.visibleDurationSec ? graphicsTiming.teamElimination.visibleDurationSec * 1000 : eliminationDurationMs) || DEFAULT_ELIMINATION_DURATION_MS)
   );
   const safeKillLeaderDuration = Math.max(
-    1500,
-    Math.min(6000, Number(killLeaderDurationMs) || DEFAULT_KILL_LEADER_DURATION_MS)
+    1000,
+    Math.min(120000, Number(graphicsTiming?.newKillLeader?.visibleDurationSec ? graphicsTiming.newKillLeader.visibleDurationSec * 1000 : killLeaderDurationMs) || DEFAULT_KILL_LEADER_DURATION_MS)
   );
   const safeMapIntroDuration = Math.max(
     2000,
-    Math.min(10000, Number(mapIntroDurationMs) || DEFAULT_MAP_INTRO_DURATION_MS)
+    Math.min(120000, Number(graphicsTiming?.mapIntro?.visibleDurationSec ? graphicsTiming.mapIntro.visibleDurationSec * 1000 : mapIntroDurationMs) || DEFAULT_MAP_INTRO_DURATION_MS)
+  );
+  const safeVictoryDuration = Math.max(
+    2000,
+    Math.min(120000, Number(graphicsTiming?.victory?.visibleDurationSec ? graphicsTiming.victory.visibleDurationSec * 1000 : MATCH_VICTORY_DURATION_MS))
   );
   const safeWinnerStatsDuration = Math.max(
-    5500,
-    Math.min(12000, Number(winnerStatsDurationMs) || DEFAULT_WINNER_STATS_DURATION_MS)
+    2000,
+    Math.min(120000, Number(graphicsTiming?.winnerStats?.visibleDurationSec ? graphicsTiming.winnerStats.visibleDurationSec * 1000 : winnerStatsDurationMs) || DEFAULT_WINNER_STATS_DURATION_MS)
   );
+  const safeTop3Duration = Math.max(
+    2000,
+    Math.min(120000, Number(graphicsTiming?.top3Performance?.visibleDurationSec ? graphicsTiming.top3Performance.visibleDurationSec * 1000 : DEFAULT_TOP3_DURATION_MS))
+  );
+  const graphicsTimingRef = useRef(graphicsTiming);
+  graphicsTimingRef.current = graphicsTiming;
 
   const [presentationState, setPresentationState] = useState(PRESENTATION_STATES.READY);
   const [activeMapIntro, setActiveMapIntro] = useState(null);
@@ -105,6 +119,19 @@ export function useBroadcastAnimationQueue(
   const [victoryRemainingOverrideMs, setVictoryRemainingOverrideMs] = useState(null);
   const [activeWinnerStats, setActiveWinnerStats] = useState(null);
   const [winnerStatsRemainingOverrideMs, setWinnerStatsRemainingOverrideMs] = useState(null);
+  const [activeTop3, setActiveTop3] = useState(null);
+  const [top3RemainingOverrideMs, setTop3RemainingOverrideMs] = useState(null);
+  const [lastCompletedGraphic, setLastCompletedGraphic] = useState(null);
+  const [lastMatchSnapshot, setLastMatchSnapshot] = useState(null);
+  const [nextScheduledKey, setNextScheduledKey] = useState(null);
+  const [playbackMeta, setPlaybackMeta] = useState({
+    phase: 'IDLE',
+    activeKey: null,
+    startedAt: 0,
+    durationMs: 0,
+    remainingMs: 0,
+  });
+  const delayTimerRef = useRef(null);
 
   const victoryEnabledRef = useRef(Boolean(victoryAnimationEnabled));
   victoryEnabledRef.current = Boolean(victoryAnimationEnabled);
@@ -342,7 +369,7 @@ export function useBroadcastAnimationQueue(
     }
   }, [activeElimination, activeKillLeader, elimQueue, pendingKillLeader, presentationState]);
 
-  // Victory / Championship playback timer -> transitions to WINNER_STATS_PLAYING (if enabled) or MATCH_ENDED_HIDDEN
+  // Victory / Championship playback timer -> respects triggerMode & triggerDelaySec (no forced Winner Stats in manual mode)
   useEffect(() => {
     if (
       !activeVictory ||
@@ -352,33 +379,81 @@ export function useBroadcastAnimationQueue(
       return;
     }
 
-    const baseDur = activeVictory.isTournamentChampion
-      ? CHAMPION_RUSH_VICTORY_DURATION_MS
-      : MATCH_VICTORY_DURATION_MS;
+    const baseDur = safeVictoryDuration;
     const duration =
       Number.isFinite(victoryRemainingOverrideMs) && victoryRemainingOverrideMs > 0
         ? victoryRemainingOverrideMs
         : baseDur;
 
+    const wsTiming = graphicsTimingRef.current?.winnerStats;
+    const t3Timing = graphicsTimingRef.current?.top3Performance;
+    const autoWsAllowed =
+      winnerStatsEnabledRef.current &&
+      (!wsTiming || wsTiming.enabled !== false) &&
+      (!wsTiming || wsTiming.triggerMode !== 'manual');
+    const autoT3Allowed =
+      winnerStatsEnabledRef.current &&
+      t3Timing &&
+      t3Timing.enabled !== false &&
+      t3Timing.triggerMode !== 'manual';
+
+    const nextKey = autoWsAllowed ? 'winnerStats' : autoT3Allowed ? 'top3Performance' : null;
+    setNextScheduledKey(nextKey);
+    setPlaybackMeta({
+      phase: 'VISIBLE',
+      activeKey: 'victory',
+      startedAt: Date.now(),
+      durationMs: duration,
+      remainingMs: duration,
+    });
+
     const timer = setTimeout(() => {
       const winnerForStats = pendingWinnerStatsRef.current || activeVictory;
+      setLastMatchSnapshot(winnerForStats);
+      setLastCompletedGraphic({ key: 'victory', payload: winnerForStats });
       pendingWinnerStatsRef.current = null;
       setActiveVictory(null);
       setVictoryRemainingOverrideMs(null);
 
-      if (winnerStatsEnabledRef.current && winnerForStats) {
-        setActiveWinnerStats(winnerForStats);
-        setPresentationState(PRESENTATION_STATES.WINNER_STATS_PLAYING);
+      if (autoWsAllowed && winnerForStats) {
+        const delayMs = Math.max(0, Math.round((Number(wsTiming?.triggerDelaySec) || 0) * 1000));
+        if (delayMs > 0) {
+          setPresentationState(PRESENTATION_STATES.MATCH_ENDED_HIDDEN);
+          delayTimerRef.current = setTimeout(() => {
+            delayTimerRef.current = null;
+            setActiveWinnerStats(winnerForStats);
+            setPresentationState(PRESENTATION_STATES.WINNER_STATS_PLAYING);
+          }, delayMs);
+        } else {
+          setActiveWinnerStats(winnerForStats);
+          setPresentationState(PRESENTATION_STATES.WINNER_STATS_PLAYING);
+        }
+      } else if (autoT3Allowed && winnerForStats) {
+        const delayMs = Math.max(0, Math.round((Number(t3Timing?.triggerDelaySec) || 0) * 1000));
+        if (delayMs > 0) {
+          setPresentationState(PRESENTATION_STATES.MATCH_ENDED_HIDDEN);
+          delayTimerRef.current = setTimeout(() => {
+            delayTimerRef.current = null;
+            setActiveTop3(winnerForStats);
+            setPresentationState(PRESENTATION_STATES.TOP3_PLAYING);
+          }, delayMs);
+        } else {
+          setActiveTop3(winnerForStats);
+          setPresentationState(PRESENTATION_STATES.TOP3_PLAYING);
+        }
       } else {
         setActiveWinnerStats(null);
+        setActiveTop3(null);
+        setNextScheduledKey(null);
+        setPlaybackMeta({ phase: 'IDLE', activeKey: null, startedAt: 0, durationMs: 0, remainingMs: 0 });
         setPresentationState(PRESENTATION_STATES.MATCH_ENDED_HIDDEN);
       }
     }, duration);
 
     return () => clearTimeout(timer);
-  }, [activeVictory, presentationState, victoryRemainingOverrideMs]);
+  }, [activeVictory, presentationState, victoryRemainingOverrideMs, safeVictoryDuration]);
 
-  // Winner Team Statistics playback timer -> finishes into transparent MATCH_ENDED_HIDDEN
+  // Winner Team Statistics playback timer -> optionally advances to Top 3 Podium (if auto/manual_auto) or MATCH_ENDED_HIDDEN
   useEffect(() => {
     if (!activeWinnerStats || presentationState !== PRESENTATION_STATES.WINNER_STATS_PLAYING) {
       return;
@@ -389,14 +464,94 @@ export function useBroadcastAnimationQueue(
         ? winnerStatsRemainingOverrideMs
         : safeWinnerStatsDuration;
 
+    const t3Timing = graphicsTimingRef.current?.top3Performance;
+    const autoT3Allowed =
+      Boolean(t3Timing && t3Timing.enabled !== false && t3Timing.triggerMode !== 'manual') &&
+      Array.isArray(activeWinnerStats?.top3Teams) &&
+      activeWinnerStats.top3Teams.length > 0;
+
+    setNextScheduledKey(autoT3Allowed ? 'top3Performance' : null);
+    setPlaybackMeta({
+      phase: 'VISIBLE',
+      activeKey: 'winnerStats',
+      startedAt: Date.now(),
+      durationMs: duration,
+      remainingMs: duration,
+    });
+
     const timer = setTimeout(() => {
+      const snapshot = activeWinnerStats;
+      setLastMatchSnapshot(snapshot);
+      setLastCompletedGraphic({ key: 'winnerStats', payload: snapshot });
       setActiveWinnerStats(null);
       setWinnerStatsRemainingOverrideMs(null);
-      setPresentationState(PRESENTATION_STATES.MATCH_ENDED_HIDDEN);
+
+      if (autoT3Allowed && snapshot) {
+        const delayMs = Math.max(0, Math.round((Number(t3Timing?.triggerDelaySec) || 0) * 1000));
+        if (delayMs > 0) {
+          setPresentationState(PRESENTATION_STATES.MATCH_ENDED_HIDDEN);
+          delayTimerRef.current = setTimeout(() => {
+            delayTimerRef.current = null;
+            setActiveTop3(snapshot);
+            setPresentationState(PRESENTATION_STATES.TOP3_PLAYING);
+          }, delayMs);
+        } else {
+          setActiveTop3(snapshot);
+          setPresentationState(PRESENTATION_STATES.TOP3_PLAYING);
+        }
+      } else {
+        setNextScheduledKey(null);
+        setPlaybackMeta({ phase: 'IDLE', activeKey: null, startedAt: 0, durationMs: 0, remainingMs: 0 });
+        setPresentationState(PRESENTATION_STATES.MATCH_ENDED_HIDDEN);
+      }
     }, duration);
 
     return () => clearTimeout(timer);
   }, [activeWinnerStats, presentationState, safeWinnerStatsDuration, winnerStatsRemainingOverrideMs]);
+
+  // Top 3 Teams Performance Podium playback timer -> finishes into transparent MATCH_ENDED_HIDDEN
+  useEffect(() => {
+    if (!activeTop3 || presentationState !== PRESENTATION_STATES.TOP3_PLAYING) {
+      return;
+    }
+
+    const duration =
+      Number.isFinite(top3RemainingOverrideMs) && top3RemainingOverrideMs > 0
+        ? top3RemainingOverrideMs
+        : safeTop3Duration;
+
+    setNextScheduledKey(null);
+    setPlaybackMeta({
+      phase: 'VISIBLE',
+      activeKey: 'top3Performance',
+      startedAt: Date.now(),
+      durationMs: duration,
+      remainingMs: duration,
+    });
+
+    const timer = setTimeout(() => {
+      setLastCompletedGraphic({ key: 'top3Performance', payload: activeTop3 });
+      setActiveTop3(null);
+      setTop3RemainingOverrideMs(null);
+      setPlaybackMeta({ phase: 'IDLE', activeKey: null, startedAt: 0, durationMs: 0, remainingMs: 0 });
+      setPresentationState(PRESENTATION_STATES.MATCH_ENDED_HIDDEN);
+    }, duration);
+
+    return () => clearTimeout(timer);
+  }, [activeTop3, presentationState, safeTop3Duration, top3RemainingOverrideMs]);
+
+  // Live remaining-ms countdown ticker only while a fullscreen graphic is playing
+  useEffect(() => {
+    if (!playbackMeta.activeKey || !playbackMeta.startedAt || !playbackMeta.durationMs) return;
+    const interval = setInterval(() => {
+      const elapsed = Date.now() - playbackMeta.startedAt;
+      const rem = Math.max(0, playbackMeta.durationMs - elapsed);
+      setPlaybackMeta((prev) =>
+        prev.activeKey ? { ...prev, remainingMs: rem } : prev
+      );
+    }, 250);
+    return () => clearInterval(interval);
+  }, [playbackMeta.activeKey, playbackMeta.startedAt, playbackMeta.durationMs]);
 
   const enqueueMapIntro = useCallback((payload) => {
     if (!payload) return;
@@ -731,7 +886,108 @@ export function useBroadcastAnimationQueue(
     }
   }, []);
 
+  const cancelPendingGraphic = useCallback(() => {
+    if (delayTimerRef.current) {
+      clearTimeout(delayTimerRef.current);
+      delayTimerRef.current = null;
+    }
+    pendingVictoryRef.current = null;
+    pendingWinnerStatsRef.current = null;
+    setElimQueue([]);
+    setPendingKillLeader(null);
+    setNextScheduledKey(null);
+  }, []);
+
+  const stopCurrentGraphic = useCallback(() => {
+    if (delayTimerRef.current) {
+      clearTimeout(delayTimerRef.current);
+      delayTimerRef.current = null;
+    }
+    setActiveMapIntro(null);
+    setMapIntroRemainingOverrideMs(null);
+    setActiveElimination(null);
+    setActiveKillLeader(null);
+    setActiveVictory(null);
+    setVictoryRemainingOverrideMs(null);
+    setActiveWinnerStats(null);
+    setWinnerStatsRemainingOverrideMs(null);
+    setActiveTop3(null);
+    setTop3RemainingOverrideMs(null);
+    setNextScheduledKey(null);
+    setPlaybackMeta({ phase: 'IDLE', activeKey: null, startedAt: 0, durationMs: 0, remainingMs: 0 });
+    setPresentationState((prev) =>
+      prev === PRESENTATION_STATES.MAP_INTRO_PLAYING
+        ? PRESENTATION_STATES.WAITING_FOR_HUD
+        : PRESENTATION_STATES.MATCH_ENDED_HIDDEN
+    );
+  }, []);
+
+  const triggerManualGraphic = useCallback((graphicKey, payload = null) => {
+    if (delayTimerRef.current) {
+      clearTimeout(delayTimerRef.current);
+      delayTimerRef.current = null;
+    }
+    const snap = payload || lastMatchSnapshot;
+    const uniqueEventId = `manual-${graphicKey}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setElimQueue([]);
+    setActiveElimination(null);
+    setPendingKillLeader(null);
+    setActiveKillLeader(null);
+    setActiveMapIntro(null);
+    setActiveVictory(null);
+    setActiveWinnerStats(null);
+    setActiveTop3(null);
+
+    if (graphicKey === 'mapIntro' && snap) {
+      setMapIntroRemainingOverrideMs(safeMapIntroDuration);
+      setActiveMapIntro({ ...snap, eventId: uniqueEventId, durationMs: safeMapIntroDuration });
+      setPresentationState(PRESENTATION_STATES.MAP_INTRO_PLAYING);
+      return true;
+    }
+    if (graphicKey === 'victory' && snap) {
+      setLastMatchSnapshot(snap);
+      setVictoryRemainingOverrideMs(safeVictoryDuration);
+      setActiveVictory({ ...snap, eventId: uniqueEventId });
+      setPresentationState(
+        snap.isTournamentChampion
+          ? PRESENTATION_STATES.CHAMPIONSHIP_PLAYING
+          : PRESENTATION_STATES.VICTORY_PLAYING
+      );
+      return true;
+    }
+    if (graphicKey === 'winnerStats' && snap) {
+      setLastMatchSnapshot(snap);
+      setWinnerStatsRemainingOverrideMs(safeWinnerStatsDuration);
+      setActiveWinnerStats({ ...snap, winnerStatsEventId: uniqueEventId, durationMs: safeWinnerStatsDuration });
+      setPresentationState(PRESENTATION_STATES.WINNER_STATS_PLAYING);
+      return true;
+    }
+    if (graphicKey === 'top3Performance' && snap) {
+      setLastMatchSnapshot(snap);
+      setTop3RemainingOverrideMs(safeTop3Duration);
+      setActiveTop3({ ...snap, top3EventId: uniqueEventId, durationMs: safeTop3Duration });
+      setPresentationState(PRESENTATION_STATES.TOP3_PLAYING);
+      return true;
+    }
+    return false;
+  }, [lastMatchSnapshot, safeMapIntroDuration, safeVictoryDuration, safeWinnerStatsDuration, safeTop3Duration]);
+
+  const replayCurrentGraphic = useCallback(() => {
+    if (activeMapIntro) return triggerManualGraphic('mapIntro', activeMapIntro);
+    if (activeVictory) return triggerManualGraphic('victory', activeVictory);
+    if (activeWinnerStats) return triggerManualGraphic('winnerStats', activeWinnerStats);
+    if (activeTop3) return triggerManualGraphic('top3Performance', activeTop3);
+    if (lastCompletedGraphic?.key) {
+      return triggerManualGraphic(lastCompletedGraphic.key, lastCompletedGraphic.payload);
+    }
+    return false;
+  }, [activeMapIntro, activeVictory, activeWinnerStats, activeTop3, lastCompletedGraphic, triggerManualGraphic]);
+
   const clearAllAnimations = useCallback((reason = null) => {
+    if (delayTimerRef.current) {
+      clearTimeout(delayTimerRef.current);
+      delayTimerRef.current = null;
+    }
     awaitingFinalElimTimerRef.current = false;
     pendingVictoryRef.current = null;
     pendingWinnerStatsRef.current = null;
@@ -745,6 +1001,10 @@ export function useBroadcastAnimationQueue(
     setVictoryRemainingOverrideMs(null);
     setActiveWinnerStats(null);
     setWinnerStatsRemainingOverrideMs(null);
+    setActiveTop3(null);
+    setTop3RemainingOverrideMs(null);
+    setNextScheduledKey(null);
+    setPlaybackMeta({ phase: 'IDLE', activeKey: null, startedAt: 0, durationMs: 0, remainingMs: 0 });
     if (reason === 'next_match' || reason === 'points_reset' || reason === 'reopen') {
       seenEventIdsRef.current.clear();
       latestKillLeaderSeqRef.current = { matchNumber: matchNumberRef.current, seq: 0 };
@@ -777,6 +1037,7 @@ export function useBroadcastAnimationQueue(
     presentationState === PRESENTATION_STATES.VICTORY_PLAYING ||
     presentationState === PRESENTATION_STATES.CHAMPIONSHIP_PLAYING ||
     presentationState === PRESENTATION_STATES.WINNER_STATS_PLAYING ||
+    presentationState === PRESENTATION_STATES.TOP3_PLAYING ||
     presentationState === PRESENTATION_STATES.MATCH_ENDED_HIDDEN;
 
   return {
@@ -787,9 +1048,14 @@ export function useBroadcastAnimationQueue(
     pendingKillLeader,
     activeVictory,
     activeWinnerStats,
+    activeTop3,
     isVictoryPlaying,
     showBlackBackdrop,
     hideOrdinaryHud,
+    playbackMeta,
+    nextScheduledKey,
+    pendingCount: elimQueue.length + (pendingKillLeader ? 1 : 0) + (nextScheduledKey ? 1 : 0),
+    lastMatchSnapshot,
     enqueueMapIntro,
     enqueueElimination,
     enqueueKillLeader,
@@ -797,6 +1063,10 @@ export function useBroadcastAnimationQueue(
     enqueueVictory,
     syncPresentationFromServer,
     applyServerPresentationState,
+    triggerManualGraphic,
+    replayCurrentGraphic,
+    stopCurrentGraphic,
+    cancelPendingGraphic,
     clearAllAnimations,
   };
 }

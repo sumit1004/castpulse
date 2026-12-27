@@ -2336,6 +2336,148 @@ export function setupSocketHandlers(io) {
     socket.on('declare_match_winner', handleDeclareWinner);
     socket.on('trigger_winner', handleDeclareWinner);
 
+    // 9. Broadcast Director Live Controls (never mutates scores or tournament results)
+    socket.on('director_action', async ({ streamKey, action } = {}) => {
+      try {
+        if (!streamKey || !action) return;
+        const auth = await verifyOperatorAccess(socket, streamKey);
+        if (!auth) return;
+        if (auth.permissions && !auth.permissions.can_manage_overlay) {
+          socket.emit('permission_denied', {
+            code: 'PERMISSION_DENIED',
+            action: 'director_action',
+            message: 'You do not have permission to operate broadcast director controls.',
+          });
+          return;
+        }
+
+        const roomName = `stream_${streamKey}`;
+        const roomState = getOrCreateRoomState(streamKey);
+        const enrichedTourney = await attachPresentationMeta(auth.tournament);
+        const serializedTourney = serializeTournamentMeta(enrichedTourney);
+        const mapEntry = resolveMapEntry(
+          enrichedTourney?.game_name,
+          enrichedTourney?.current_map_name
+        );
+
+        if (action === 'stop_current' || action === 'cancel_pending' || action === 'return_gameplay') {
+          if (action === 'return_gameplay') {
+            clearRoomEndingTimers(roomState);
+            clearRoomMapIntroTimers(roomState);
+            roomState.controls.hideAll = false;
+            roomState.controls.showOverallBoard = false;
+            roomState.presentation = {
+              state: 'LIVE_HUD',
+              matchNumber: Number(enrichedTourney?.current_match_number) || 1,
+              startedAt: null,
+              endsAt: null,
+              durationMs: 0,
+              eventId: null,
+            };
+            io.to(roomName).emit('overall_board_toggled', { showOverallBoard: false });
+            io.to(roomName).emit('overlay_controls_updated', roomState.controls);
+            io.to(roomName).emit('presentation_state_updated', roomState.presentation);
+          }
+          io.to(roomName).emit('director_graphic_triggered', { action });
+          return;
+        }
+
+        if (action === 'show_map_intro') {
+          const payload = {
+            eventId: `dir-mi-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            matchNumber: Number(enrichedTourney?.current_match_number) || 1,
+            gameName: enrichedTourney?.game_name || 'BGMI',
+            mapId: mapEntry.id,
+            mapName: mapEntry.name,
+            mapImageUrl: mapEntry.imageUrl,
+            orgLogoUrl: enrichedTourney?.org_logo_url || enrichedTourney?.logo_url || null,
+            tournamentName: enrichedTourney?.tournament_name || 'TOURNAMENT',
+          };
+          io.to(roomName).emit('director_graphic_triggered', {
+            action: 'show_map_intro',
+            graphicKey: 'mapIntro',
+            payload,
+          });
+          return;
+        }
+
+        if (action === 'show_victory' || action === 'show_winner_stats' || action === 'show_top3') {
+          const lastWinner = roomState.matchEnding?.winnerPayload || null;
+          let fallbackSnapshot = lastWinner;
+          if (!fallbackSnapshot) {
+            const standings = await computeTournamentStandings(enrichedTourney);
+            const sorted = [...standings].sort((a, b) => {
+              const rA = Number(a.placement_rank) || 99;
+              const rB = Number(b.placement_rank) || 99;
+              if (rA !== rB) return rA - rB;
+              return (Number(b.total_points) || 0) - (Number(a.total_points) || 0);
+            });
+            const top = sorted[0];
+            if (top) {
+              const kVal = Number.isFinite(Number(enrichedTourney?.kill_point_value))
+                ? Number(enrichedTourney.kill_point_value)
+                : 1;
+              fallbackSnapshot = {
+                eventId: `dir-snap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                id: top.id,
+                team_id: top.id,
+                team_name: top.team_name,
+                team_tag: top.team_tag,
+                team_logo_url: top.team_logo_url || null,
+                team_image_url: top.team_image_url || null,
+                kills: Number(top.kills) || 0,
+                matchKills: Number(top.kills) || 0,
+                placement_rank: Number(top.placement_rank) || 1,
+                matchPlacementPoints: Number(top.placement_points) || 0,
+                matchTotalPoints:
+                  (Number(top.placement_points) || 0) + (Number(top.kills) || 0) * kVal,
+                totalPoints: Number(top.total_points) || 0,
+                gameName: enrichedTourney?.game_name || 'BGMI',
+                matchNumber: Number(enrichedTourney?.current_match_number) || 1,
+                tournamentName: serializedTourney?.tournament_name || 'TOURNAMENT',
+                top3Teams: sorted.slice(0, 3).map((t, i) => ({
+                  team_id: t.id,
+                  team_name: t.team_name,
+                  team_tag: t.team_tag,
+                  team_logo_url: t.team_logo_url || null,
+                  team_image_url: t.team_image_url || null,
+                  placement_rank: Number(t.placement_rank) || i + 1,
+                  matchKills: Number(t.kills) || 0,
+                  matchPlacementPoints: Number(t.placement_points) || 0,
+                  matchTotalPoints:
+                    (Number(t.placement_points) || 0) + (Number(t.kills) || 0) * kVal,
+                })),
+              };
+            }
+          }
+
+          if (fallbackSnapshot) {
+            const gKey =
+              action === 'show_victory'
+                ? 'victory'
+                : action === 'show_winner_stats'
+                  ? 'winnerStats'
+                  : 'top3Performance';
+            io.to(roomName).emit('director_graphic_triggered', {
+              action,
+              graphicKey: gKey,
+              payload: {
+                ...fallbackSnapshot,
+                eventId: `dir-${gKey}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              },
+            });
+          }
+          return;
+        }
+
+        if (action === 'replay_current') {
+          io.to(roomName).emit('director_graphic_triggered', { action: 'replay_current' });
+        }
+      } catch (error) {
+        logger.error('SOCKET_DIRECTOR_ACTION_ERROR', { message: error.message });
+      }
+    });
+
     socket.on('disconnect', () => {
       const sk = socket.data?.streamKey;
       if (sk) {

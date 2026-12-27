@@ -2016,3 +2016,118 @@
   font-size: 0.64rem;
   color: var(--text-muted);
 }
+
+/* Broadcast Director Controls Box */
+.cp-director-box {
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--bg-void);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cp-director-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.cp-director-title {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--accent-amber);
+}
+
+.cp-director-state {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: #e2e8f0;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.cp-director-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.64rem;
+  color: var(--text-muted);
+}
+
+.cp-director-meta strong {
+  color: #cbd5e1;
+  font-family: var(--font-mono);
+}
+
+.cp-director-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.cp-dir-btn {
+  padding: 5px 4px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+  color: #e2e8f0;
+  font-size: 0.64rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cp-dir-btn:hover:not(:disabled) {
+  border-color: var(--accent-amber);
+  color: #ffffff;
+}
+
+.cp-dir-btn.is-active {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: var(--accent-amber);
+  color: var(--accent-amber);
+}
+
+.cp-dir-btn.is-warn:hover:not(:disabled) {
+  border-color: #ef4444;
+  color: #fca5a5;
+}
+
+.cp-dir-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cp-dir-return-btn {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(34, 197, 94, 0.45);
+  background: rgba(34, 197, 94, 0.14);
+  color: #86efac;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.cp-dir-return-btn:hover:not(:disabled) {
+  background: rgba(34, 197, 94, 0.24);
+  color: #ffffff;
+}
+
+.cp-dir-return-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

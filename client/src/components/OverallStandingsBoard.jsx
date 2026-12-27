@@ -3,6 +3,8 @@ import { resolveAssetUrl } from './OverlayRenderer';
 import { resolveTeamTag } from '../utils/teamTag';
 import { resolveMapEntry } from '../utils/mapCatalog';
 import { resolveBroadcastTheme, buildThemeCssVars } from '../utils/broadcastTheme';
+import { resolveBackgroundConfig } from '../utils/graphicsConfig';
+import BroadcastBackground from './BroadcastBackground';
 import CrownIcon from './CrownIcon';
 import { API_URL } from '../utils/config';
 import './OverallStandingsBoard.css';
@@ -66,6 +68,7 @@ const OverallStandingsBoard = ({
   }, []);
 
   const theme = resolveBroadcastTheme(template, fetchedData?.themeColors || null);
+  const bgCfg = resolveBackgroundConfig(template?.layout_geometry);
   const crColor = template?.layout_geometry?.leaderboard?.qualifiedHighlightColor || theme.crHighlightColor;
   const crIntensity = template?.layout_geometry?.leaderboard?.qualifiedHighlightIntensity ?? 0.78;
   const cssVars = buildThemeCssVars(theme, {
@@ -333,15 +336,13 @@ const OverallStandingsBoard = ({
           top: `${offset.top}px`,
         }}
       >
-        {/* Solid Theme Decorative Geometry (Zero blur, zero gradients, zero glass) */}
-        <div className="osb-geom-frame" aria-hidden="true">
-          <div className="osb-geom-top-bar" />
-          <div className="osb-geom-bottom-bar" />
-          <div className="osb-geom-corner is-tl" />
-          <div className="osb-geom-corner is-tr" />
-          <div className="osb-geom-corner is-bl" />
-          <div className="osb-geom-corner is-br" />
-        </div>
+        {/* GPU-Accelerated Solid Broadcast Background Environment (unmounted when hidden) */}
+        <BroadcastBackground
+          style={bgCfg.style}
+          intensity={bgCfg.intensity}
+          lowMotion={bgCfg.lowMotion}
+          active={visible}
+        />
 
         <div className="osb-content">
           {/* Header Banner */}

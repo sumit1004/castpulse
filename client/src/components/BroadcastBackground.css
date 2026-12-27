@@ -1,0 +1,255 @@
+/* GPU-Accelerated Solid Broadcast Background Environments */
+
+.bbg-root {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  contain: strict;
+  --bbg-accent-eff: var(--bbg-accent, var(--bt-accent, #ffd000));
+  --bbg-panel-eff: var(--bt-panel, #1c1047);
+  --bbg-panel-alt-eff: var(--bt-panel-alt, #150b38);
+  --bbg-border-eff: var(--bt-border, #452c9e);
+}
+
+.bbg-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 10px;
+  background-color: var(--bbg-accent-eff);
+  z-index: 3;
+}
+
+.bbg-band-top {
+  top: 0;
+}
+
+.bbg-band-bottom {
+  bottom: 0;
+}
+
+.bbg-pillar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 24px;
+  background-color: var(--bbg-panel-eff);
+  z-index: 2;
+}
+
+.bbg-pillar-left {
+  left: 0;
+  border-right: 2px solid var(--bbg-border-eff);
+}
+
+.bbg-pillar-right {
+  right: 0;
+  border-left: 2px solid var(--bbg-border-eff);
+}
+
+/* ═══ 1. TACTICAL GRID ═══ */
+.bbg-horizon-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 58%;
+  height: 2px;
+  background-color: var(--bbg-border-eff);
+  opacity: calc(0.45 + var(--bbg-intensity, 0.7) * 0.45);
+  z-index: 1;
+}
+
+.bbg-perspective-floor {
+  position: absolute;
+  left: -18%;
+  right: -18%;
+  top: 58%;
+  bottom: -10%;
+  perspective: 680px;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.bbg-grid-plane {
+  position: absolute;
+  inset: -40% 0 0 0;
+  transform-origin: center top;
+  transform: rotateX(68deg);
+  background-image:
+    linear-gradient(to right, var(--bbg-border-eff) 2px, transparent 2px),
+    linear-gradient(to bottom, var(--bbg-border-eff) 2px, transparent 2px);
+  background-size: 96px 96px;
+  opacity: calc(0.28 + var(--bbg-intensity, 0.7) * 0.42);
+}
+
+.bbg-style-tactical-grid.is-animated .bbg-grid-plane {
+  animation: bbgGridScroll 14s linear infinite;
+  will-change: transform;
+}
+
+@keyframes bbgGridScroll {
+  from {
+    transform: rotateX(68deg) translate3d(0, 0, 0);
+  }
+  to {
+    transform: rotateX(68deg) translate3d(0, 96px, 0);
+  }
+}
+
+.bbg-tech-corner {
+  position: absolute;
+  width: 92px;
+  height: 92px;
+  border: 3px solid var(--bbg-accent-eff);
+  opacity: calc(0.25 + var(--bbg-intensity, 0.7) * 0.4);
+  z-index: 2;
+}
+
+.bbg-tech-corner.is-tl { top: 28px; left: 42px; border-right: none; border-bottom: none; }
+.bbg-tech-corner.is-tr { top: 28px; right: 42px; border-left: none; border-bottom: none; }
+.bbg-tech-corner.is-bl { bottom: 28px; left: 42px; border-right: none; border-top: none; }
+.bbg-tech-corner.is-br { bottom: 28px; right: 42px; border-left: none; border-top: none; }
+
+/* ═══ 2. CHAMPIONSHIP ARENA ═══ */
+.bbg-arena-monolith {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background-color: var(--bbg-panel-eff);
+  border-left: 2px solid var(--bbg-border-eff);
+  border-right: 2px solid var(--bbg-border-eff);
+  opacity: calc(0.45 + var(--bbg-intensity, 0.7) * 0.35);
+}
+
+.bbg-arena-monolith.is-m1 { left: 6%; width: 120px; transform: skewX(-14deg); }
+.bbg-arena-monolith.is-m2 { left: 19%; width: 52px; transform: skewX(-14deg); background-color: var(--bbg-panel-alt-eff); }
+.bbg-arena-monolith.is-m3 { right: 6%; width: 120px; transform: skewX(14deg); }
+.bbg-arena-monolith.is-m4 { right: 19%; width: 52px; transform: skewX(14deg); background-color: var(--bbg-panel-alt-eff); }
+
+.bbg-arena-stage-floor {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 18%;
+  background-color: var(--bbg-panel-alt-eff);
+  border-top: 3px solid var(--bbg-accent-eff);
+  z-index: 1;
+}
+
+.bbg-arena-chevron {
+  position: absolute;
+  top: 18%;
+  width: 14px;
+  height: 44%;
+  background-color: var(--bbg-accent-eff);
+  opacity: calc(0.35 + var(--bbg-intensity, 0.7) * 0.45);
+  z-index: 2;
+}
+
+.bbg-arena-chevron.is-left { left: 38px; transform: skewY(-18deg); }
+.bbg-arena-chevron.is-right { right: 38px; transform: skewY(18deg); }
+
+.bbg-style-championship-arena.is-animated .bbg-arena-monolith.is-m1,
+.bbg-style-championship-arena.is-animated .bbg-arena-monolith.is-m3 {
+  animation: bbgArenaShift 10s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@keyframes bbgArenaShift {
+  from {
+    transform: skewX(-14deg) translate3d(-10px, 0, 0);
+  }
+  to {
+    transform: skewX(-14deg) translate3d(10px, 0, 0);
+  }
+}
+
+.bbg-style-championship-arena.is-animated .bbg-arena-monolith.is-m3 {
+  animation-name: bbgArenaShiftR;
+}
+
+@keyframes bbgArenaShiftR {
+  from {
+    transform: skewX(14deg) translate3d(10px, 0, 0);
+  }
+  to {
+    transform: skewX(14deg) translate3d(-10px, 0, 0);
+  }
+}
+
+/* ═══ 3. DIGITAL COMPETITION ═══ */
+.bbg-digi-rail {
+  position: absolute;
+  left: -5%;
+  right: -5%;
+  height: 3px;
+  background-color: var(--bbg-border-eff);
+  opacity: calc(0.35 + var(--bbg-intensity, 0.7) * 0.4);
+}
+
+.bbg-digi-rail.is-r1 { top: 22%; }
+.bbg-digi-rail.is-r2 { top: 50%; background-color: var(--bbg-accent-eff); opacity: calc(0.18 + var(--bbg-intensity, 0.7) * 0.25); }
+.bbg-digi-rail.is-r3 { top: 78%; }
+
+.bbg-digi-blocks {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  z-index: 2;
+}
+
+.bbg-digi-blocks.is-left { left: 40px; }
+.bbg-digi-blocks.is-right { right: 40px; }
+
+.bbg-digi-blocks span {
+  display: block;
+  width: 28px;
+  height: 10px;
+  background-color: var(--bbg-accent-eff);
+  opacity: calc(0.4 + var(--bbg-intensity, 0.7) * 0.45);
+}
+
+.bbg-digi-blocks span:nth-child(2) {
+  width: 18px;
+  background-color: var(--bbg-border-eff);
+}
+
+.bbg-style-digital-competition.is-animated .bbg-digi-rail.is-r1 {
+  animation: bbgRailPulse 7s ease-in-out infinite alternate;
+}
+
+.bbg-style-digital-competition.is-animated .bbg-digi-rail.is-r3 {
+  animation: bbgRailPulse 7s ease-in-out infinite alternate-reverse;
+}
+
+@keyframes bbgRailPulse {
+  from { transform: translate3d(-24px, 0, 0); }
+  to { transform: translate3d(24px, 0, 0); }
+}
+
+/* ═══ 4. MINIMAL BROADCAST ═══ */
+.bbg-min-frame {
+  position: absolute;
+  inset: 28px 44px;
+  border: 1px solid var(--bbg-border-eff);
+  opacity: 0.5;
+}
+
+.bbg-min-tick {
+  position: absolute;
+  top: 50%;
+  width: 6px;
+  height: 160px;
+  transform: translateY(-50%);
+  background-color: var(--bbg-accent-eff);
+  opacity: 0.65;
+}
+
+.bbg-min-tick.is-left { left: 44px; }
+.bbg-min-tick.is-right { right: 44px; }

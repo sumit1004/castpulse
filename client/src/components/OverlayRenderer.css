@@ -372,6 +372,7 @@
   display: flex;
   flex-direction: column;
   overflow: visible !important;
+  contain: layout style;
 }
 
 /* Two-Tone Angled Broadcast Team Rows with External Champion Rush Crown */
@@ -383,7 +384,12 @@
   height: 32px;
   margin-bottom: 4px;
   overflow: visible !important;
-  transition: transform 0.38s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.32s ease, filter 0.3s ease;
+  contain: layout style;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+}
+
+.leaderboard-widget.hud-visible .standings-row.is-elim-animating,
+.leaderboard-widget.is-anim-ready.hud-hidden .standings-row {
   will-change: transform, opacity;
 }
 
@@ -400,9 +406,9 @@
 }
 
 .leaderboard-widget.hud-visible .standings-row {
-  transform: translateX(0);
+  transform: translate3d(0, 0, 0);
   opacity: 1;
-  transition-delay: calc(var(--row-index, 0) * 38ms);
+  transition-delay: calc(var(--row-index, 0) * 14ms);
 }
 
 .leaderboard-widget.hud-visible .standings-row.is-eliminated .ov-gs-left-crest,
@@ -418,9 +424,9 @@
 }
 
 .leaderboard-widget.hud-hidden .standings-row {
-  transform: translateX(var(--lb-slide-px, 480px));
+  transform: translate3d(var(--lb-slide-px, 480px), 0, 0);
   opacity: 0;
-  transition-delay: calc(var(--row-index, 0) * 28ms);
+  transition-delay: calc(var(--row-index, 0) * 10ms);
 }
 
 /* Directional Left/Right Leaderboard Slide Support & Zero Initial-Mount Flicker */

@@ -14,6 +14,14 @@ import {
   PRO_BROADCAST_THEMES,
   resolveBroadcastTheme,
 } from '../utils/broadcastTheme';
+import {
+  BACKGROUND_STYLES,
+  EXTRA_GRAPHIC_SCENES,
+  EXTRA_ANCHOR_PRESETS,
+  GRAPHIC_KEYS,
+  resolveGraphicsTiming,
+  resolveBackgroundConfig,
+} from '../utils/graphicsConfig';
 import OverallStandingsBoard from '../components/OverallStandingsBoard';
 import {
   BUILTIN_PREVIEW_BACKGROUNDS,
@@ -1612,6 +1620,60 @@ const TemplateBuilder = () => {
                     onChange={(e) => updateExtraElement(selectedExtra.id, { opacity: Number(e.target.value) })}
                     className="studio-range"
                   />
+                </div>
+
+                <div className="inspector-section-title" style={{ marginTop: 10 }}>Anchor Preset</div>
+                <div className="lb-preview-mode-row" style={{ flexWrap: 'wrap', gap: 4 }}>
+                  {EXTRA_ANCHOR_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className={`crown-pos-btn ${(selectedExtra.anchor || 'top-left') === preset.id ? 'is-active' : ''}`}
+                      style={{ fontSize: '0.68rem', padding: '4px 7px' }}
+                      onClick={() =>
+                        updateExtraElement(selectedExtra.id, {
+                          anchor: preset.id,
+                          x: preset.x,
+                          y: preset.y,
+                        })
+                      }
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="inspector-section-title" style={{ marginTop: 10 }}>Visible In Scenes</div>
+                <div className="column-pills-grid">
+                  {EXTRA_GRAPHIC_SCENES.map((sc) => {
+                    const currentScenes = Array.isArray(selectedExtra.scenes) && selectedExtra.scenes.length > 0
+                      ? selectedExtra.scenes
+                      : ['gameplay'];
+                    const isChecked = currentScenes.includes(sc.id);
+                    return (
+                      <button
+                        key={sc.id}
+                        type="button"
+                        className={`column-pill-btn ${isChecked ? 'is-on' : ''}`}
+                        style={{ fontSize: '0.68rem' }}
+                        onClick={() => {
+                          let next;
+                          if (sc.id === 'all') {
+                            next = isChecked ? ['gameplay'] : ['all'];
+                          } else {
+                            const filtered = currentScenes.filter((x) => x !== 'all');
+                            next = isChecked
+                              ? filtered.filter((x) => x !== sc.id)
+                              : [...filtered, sc.id];
+                            if (next.length === 0) next = ['gameplay'];
+                          }
+                          updateExtraElement(selectedExtra.id, { scenes: next });
+                        }}
+                      >
+                        {sc.label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -3313,6 +3375,178 @@ const TemplateBuilder = () => {
                     </button>
                   ))}
                 </div>
+
+                {/* Dynamic 3D / GPU-Accelerated Background Environment */}
+                {(() => {
+                  const bgCfg = resolveBackgroundConfig(formData.layout_geometry);
+                  const updateBg = (patch) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      layout_geometry: {
+                        ...prev.layout_geometry,
+                        backgroundConfig: { ...resolveBackgroundConfig(prev.layout_geometry), ...patch },
+                      },
+                    }));
+                  return (
+                    <>
+                      <div className="inspector-section-title" style={{ marginTop: 14 }}>
+                        Broadcast Background Environment
+                      </div>
+                      <div className="pro-themes-grid">
+                        {BACKGROUND_STYLES.map((st) => (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => updateBg({ style: st.id })}
+                            className={`pro-theme-card ${bgCfg.style === st.id ? 'is-active' : ''}`}
+                            title={st.desc}
+                          >
+                            <span className="pro-theme-name">{st.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                      <div className="slider-card" style={{ marginTop: 8 }}>
+                        <div className="slider-card-head">
+                          <span>Background Motion Intensity</span>
+                          <span className="mono-val">{Math.round(bgCfg.intensity * 100)}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0"
+                          max="1"
+                          step="0.05"
+                          value={bgCfg.intensity}
+                          onChange={(e) => updateBg({ intensity: Number(e.target.value) })}
+                          className="studio-range"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => updateBg({ lowMotion: !bgCfg.lowMotion })}
+                        className={`inspector-switch-row ${bgCfg.lowMotion ? 'is-on' : ''}`}
+                        style={{ marginTop: 6 }}
+                      >
+                        <span>Low Motion / Static Fallback</span>
+                        <span>{bgCfg.lowMotion ? 'ON' : 'OFF'}</span>
+                      </button>
+                    </>
+                  );
+                })()}
+
+                {/* Universal Graphics & Timing Configuration */}
+                {(() => {
+                  const timingMap = resolveGraphicsTiming(formData.layout_geometry);
+                  const updateTiming = (gKey, patch) =>
+                    setFormData((prev) => {
+                      const cur = resolveGraphicsTiming(prev.layout_geometry);
+                      return {
+                        ...prev,
+                        layout_geometry: {
+                          ...prev.layout_geometry,
+                          graphicsTiming: {
+                            ...cur,
+                            [gKey]: { ...cur[gKey], ...patch },
+                          },
+                        },
+                      };
+                    });
+                  return (
+                    <details className="tb-advanced-details" style={{ marginTop: 14 }}>
+                      <summary>Graphics &amp; Timing ({GRAPHIC_KEYS.length} Graphics)</summary>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+                        {GRAPHIC_KEYS.map((gKey) => {
+                          const entry = timingMap[gKey];
+                          return (
+                            <div
+                              key={gKey}
+                              style={{
+                                padding: 8,
+                                borderRadius: 6,
+                                background: 'rgba(0,0,0,0.28)',
+                                border: '1px solid rgba(255,255,255,0.08)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 6,
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                                <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#f8fafc' }}>
+                                  {entry.label}
+                                </span>
+                                <button
+                                  type="button"
+                                  className={`studio-elem-vis-btn ${entry.enabled ? 'is-on' : ''}`}
+                                  style={{ fontSize: '0.62rem', padding: '2px 7px' }}
+                                  onClick={() => updateTiming(gKey, { enabled: !entry.enabled })}
+                                >
+                                  {entry.enabled ? 'ON' : 'OFF'}
+                                </button>
+                              </div>
+                              <div className="coord-grid-2">
+                                <label className="coord-field">
+                                  <span>Trigger</span>
+                                  <select
+                                    className="coord-input"
+                                    value={entry.triggerMode}
+                                    onChange={(e) => updateTiming(gKey, { triggerMode: e.target.value })}
+                                  >
+                                    <option value="auto">Automatic</option>
+                                    <option value="manual">Manual</option>
+                                    <option value="manual_auto">Manual + Auto</option>
+                                  </select>
+                                </label>
+                                <label className="coord-field">
+                                  <span>Visible (sec)</span>
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    max="120"
+                                    step="0.5"
+                                    className="coord-input"
+                                    value={entry.visibleDurationSec}
+                                    onChange={(e) =>
+                                      updateTiming(gKey, { visibleDurationSec: Math.max(1, Number(e.target.value) || 5) })
+                                    }
+                                  />
+                                </label>
+                              </div>
+                              <div className="coord-grid-2">
+                                <label className="coord-field">
+                                  <span>Entry / Exit (ms)</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max="3000"
+                                    step="50"
+                                    className="coord-input"
+                                    value={entry.entryDurationMs}
+                                    onChange={(e) =>
+                                      updateTiming(gKey, { entryDurationMs: Math.max(0, Number(e.target.value) || 0) })
+                                    }
+                                  />
+                                </label>
+                                <label className="coord-field">
+                                  <span>Delay (sec)</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max="30"
+                                    step="0.2"
+                                    className="coord-input"
+                                    value={entry.triggerDelaySec}
+                                    onChange={(e) =>
+                                      updateTiming(gKey, { triggerDelaySec: Math.max(0, Number(e.target.value) || 0) })
+                                    }
+                                  />
+                                </label>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </details>
+                  );
+                })()}
               </>
             )}
           </div>

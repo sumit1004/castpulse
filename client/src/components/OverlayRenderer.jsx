@@ -8,6 +8,11 @@ import {
   mixHex,
 } from '../utils/broadcastTheme';
 import {
+  resolveBackgroundConfig,
+  resolveExtraGraphicForScene,
+} from '../utils/graphicsConfig';
+import BroadcastBackground from './BroadcastBackground';
+import {
   countTeamHealth,
   buildSyncedPlayerPatch,
   buildStatusesFromSampleCounts,
@@ -119,15 +124,15 @@ export const DEFAULT_LAYOUT_GEOMETRY = {
     enabled: true,
     bgColor: null,
     accentColor: null,
-    durationMs: 4500,
+    durationMs: 8000,
     entranceStyle: 'cinematic-zoom',
-    mapImageWidth: 880,
-    mapImageHeight: 560,
+    mapImageWidth: 1120,
+    mapImageHeight: 720,
     mapImageX: 960,
-    mapImageY: 455,
+    mapImageY: 465,
     mapNameX: 960,
-    mapNameY: 830,
-    mapNameFontSize: 74,
+    mapNameY: 915,
+    mapNameFontSize: 78,
     mapNameColor: null,
     showMatchNumber: true,
     matchNumberFontSize: 26,
@@ -398,6 +403,7 @@ const OverlayRenderer = ({
   mapIntroBanner = null,
   winnerBanner = null,
   winnerStatsBanner = null,
+  top3Banner = null,
   prediction = null,
   showBlackBackdrop = false,
   widgetVisibility = {
@@ -460,7 +466,17 @@ const OverlayRenderer = ({
   const activeKillLeaderData = newKillLeaderBanner || (editable && !isLiveObs ? previewNewKillLeader : null);
   const activeMapIntroData = mapIntroBanner || (editable && !isLiveObs ? previewMapIntro : null);
   const activeVictoryBanner = winnerBanner || (editable && !isLiveObs ? previewVictory : null);
-  const activeWinnerStatsData = winnerStatsBanner || (editable && !isLiveObs ? previewWinnerStats : null);
+  const activeWinnerStatsData = top3Banner || winnerStatsBanner || (editable && !isLiveObs ? previewWinnerStats : null);
+  const bgCfg = resolveBackgroundConfig(template?.layout_geometry);
+  const activeSceneKey = activeMapIntroData
+    ? 'map_intro'
+    : activeVictoryBanner
+      ? 'victory'
+      : top3Banner
+        ? 'top3'
+        : activeWinnerStatsData
+          ? 'winner_stats'
+          : 'gameplay';
 
   useEffect(() => {
     setElimImgFailed(false);
@@ -1409,39 +1425,45 @@ const OverlayRenderer = ({
           );
         })()}
 
-        {/* 6. Custom Extra Images / Graphics Layer */}
-        {extraElements.map((el) => (
-          <div
-            key={el.id}
-            className={`ov-widget ov-extra-image-wrap ${editable ? 'is-editable' : ''} ${selectedId === el.id ? 'is-selected' : ''}`}
-            style={{
-              left: `${el.x ?? 40}px`,
-              top: `${el.y ?? 900}px`,
-              width: `${el.width ?? 180}px`,
-              transform: getAnchorTransform(el.anchor, 1, 'top-left'),
-            }}
-            onPointerDown={(e) => handlePointerDown(e, 'extra', el.id, el.x ?? 40, el.y ?? 900)}
-          >
+        {/* 6. Custom Extra Images / Graphics Layer (Per-Scene Targeting & Placement) */}
+        {extraElements.map((rawEl) => {
+          const el = resolveExtraGraphicForScene(rawEl, activeSceneKey);
+          if (!el) return null;
+          return (
             <div
-              className={`extra-graphic-item ${isExtraGraphicsVisible ? 'hud-visible' : 'hud-hidden'}`}
-              style={{ '--item-opacity': el.opacity ?? 1 }}
+              key={`${el.id}-${activeSceneKey}`}
+              className={`ov-widget ov-extra-image-wrap ${editable ? 'is-editable' : ''} ${selectedId === el.id ? 'is-selected' : ''}`}
+              style={{
+                left: `${el.x}px`,
+                top: `${el.y}px`,
+                width: `${el.width}px`,
+                height: el.height ? `${el.height}px` : undefined,
+                zIndex: el.zIndex || 60,
+                transform: getAnchorTransform(el.anchor, el.scale || 1, 'top-left'),
+              }}
+              onPointerDown={(e) => handlePointerDown(e, 'extra', el.id, el.x, el.y)}
             >
-              <img
-                src={resolveAssetUrl(el.url)}
-                alt={el.label || 'Custom Graphic'}
-                className="ov-extra-image"
-                draggable={false}
-              />
-            </div>
-            {editable && selectedId === el.id && (
               <div
-                className="ov-resize-handle"
-                title="Drag to resize"
-                onPointerDown={(e) => handleResizePointerDown(e, 'extra', el.id, el)}
-              />
-            )}
-          </div>
-        ))}
+                className={`extra-graphic-item ${isExtraGraphicsVisible || activeSceneKey !== 'gameplay' ? 'hud-visible' : 'hud-hidden'}`}
+                style={{ '--item-opacity': el.opacity ?? 1 }}
+              >
+                <img
+                  src={resolveAssetUrl(el.url)}
+                  alt={el.label || 'Custom Graphic'}
+                  className="ov-extra-image"
+                  draggable={false}
+                />
+              </div>
+              {editable && selectedId === el.id && (
+                <div
+                  className="ov-resize-handle"
+                  title="Drag to resize"
+                  onPointerDown={(e) => handleResizePointerDown(e, 'extra', el.id, el)}
+                />
+              )}
+            </div>
+          );
+        })}
 
         {/* 7. Redesigned Two-Section Team Elimination Graphic (Configurable Position & Sizing) */}
         {isElimVisible && activeElimData && (
@@ -1696,12 +1718,13 @@ const OverlayRenderer = ({
             role="status"
             aria-live="polite"
           >
-            <div className="ov-stage-geom-bg" aria-hidden="true">
-              <div className="ov-geom-band is-top" />
-              <div className="ov-geom-band is-bottom" />
-              <div className="ov-geom-side-block is-left" />
-              <div className="ov-geom-side-block is-right" />
-            </div>
+            <BroadcastBackground
+              style={bgCfg.style === 'minimal-broadcast' ? 'minimal-broadcast' : 'championship-arena'}
+              intensity={bgCfg.intensity}
+              lowMotion={bgCfg.lowMotion}
+              accentColor={activeVictoryBanner.isTournamentChampion ? '#facc15' : theme.accentColor}
+              active
+            />
             <div className="ov-champ-victory-bg" aria-hidden="true">
               {activeVictoryBanner.isTournamentChampion ? (
                 <div className="ov-champ-victory-text ov-champ-vt-cr">
@@ -1850,12 +1873,13 @@ const OverlayRenderer = ({
               role="status"
               aria-live="polite"
             >
-              <div className="ov-stage-geom-bg" aria-hidden="true">
-                <div className="ov-geom-band is-top" style={{ backgroundColor: miAccent }} />
-                <div className="ov-geom-band is-bottom" style={{ backgroundColor: miAccent }} />
-                <div className="ov-geom-side-block is-left" />
-                <div className="ov-geom-side-block is-right" />
-              </div>
+              <BroadcastBackground
+                style={bgCfg.style}
+                intensity={bgCfg.intensity}
+                lowMotion={bgCfg.lowMotion}
+                accentColor={miAccent}
+                active
+              />
 
               {(miGeom.showLogo !== false || miGeom.showGameName !== false) && (
                 <div className="ov-mi-brand-bar" style={{ borderColor: miAccent }}>
@@ -2013,12 +2037,13 @@ const OverlayRenderer = ({
               role="status"
               aria-live="polite"
             >
-              <div className="ov-stage-geom-bg" aria-hidden="true">
-                <div className="ov-geom-band is-top" style={{ backgroundColor: wsAccent }} />
-                <div className="ov-geom-band is-bottom" style={{ backgroundColor: wsAccent }} />
-                <div className="ov-geom-side-block is-left" />
-                <div className="ov-geom-side-block is-right" />
-              </div>
+              <BroadcastBackground
+                style={bgCfg.style}
+                intensity={bgCfg.intensity}
+                lowMotion={bgCfg.lowMotion}
+                accentColor={wsAccent}
+                active
+              />
 
               <div
                 className="ov-top3-container"

@@ -14,6 +14,12 @@ import {
 import { parseBool, toPositiveInt, sanitizeAssetUrl, sanitizeHexColor } from '../utils/security.js';
 import { logger } from '../utils/logger.js';
 import { PRO_BROADCAST_THEMES } from '../utils/broadcastTheme.js';
+import {
+  DEFAULT_BACKGROUND_CONFIG,
+  DEFAULT_GRAPHICS_TIMING,
+  resolveServerGraphicsTiming,
+  resolveServerBackgroundConfig,
+} from '../utils/graphicsConfig.js';
 
 const router = express.Router();
 
@@ -126,15 +132,15 @@ const DEFAULT_LAYOUT_GEOMETRY = {
     enabled: true,
     bgColor: null,
     accentColor: null,
-    durationMs: 4500,
+    durationMs: 8000,
     entranceStyle: 'cinematic-zoom',
-    mapImageWidth: 880,
-    mapImageHeight: 560,
+    mapImageWidth: 1120,
+    mapImageHeight: 720,
     mapImageX: 960,
-    mapImageY: 455,
+    mapImageY: 465,
     mapNameX: 960,
-    mapNameY: 830,
-    mapNameFontSize: 74,
+    mapNameY: 915,
+    mapNameFontSize: 78,
     mapNameColor: null,
     showMatchNumber: true,
     matchNumberFontSize: 26,
@@ -147,23 +153,25 @@ const DEFAULT_LAYOUT_GEOMETRY = {
     x: 960,
     y: 540,
     anchor: 'center',
-    width: 1440,
+    width: 1480,
     scale: 1.0,
     showPhoto: true,
-    photoWidth: 360,
-    photoHeight: 220,
+    photoWidth: 380,
+    photoHeight: 240,
     showLogo: true,
     logoSize: 64,
-    teamNameFontSize: 32,
+    teamNameFontSize: 34,
     teamNameColor: null,
-    killFontSize: 44,
+    killFontSize: 48,
     showPlacement: true,
     showPlacementPoints: true,
     showMatchPoints: true,
     bgColor: null,
     accentColor: null,
-    durationMs: 6000,
+    durationMs: 12000,
   },
+  backgroundConfig: { ...DEFAULT_BACKGROUND_CONFIG },
+  graphicsTiming: { ...DEFAULT_GRAPHICS_TIMING },
 };
 
 const safeJsonParse = (str, fallback) => {
@@ -232,6 +240,8 @@ const mergeLayoutGeometry = (parsed) => {
       enabled: false,
       ...(src.winnerStats || {}),
     },
+    backgroundConfig: resolveServerBackgroundConfig(src),
+    graphicsTiming: resolveServerGraphicsTiming(src),
   };
 };
 

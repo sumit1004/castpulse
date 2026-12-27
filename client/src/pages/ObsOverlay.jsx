@@ -65,6 +65,7 @@ const ObsOverlay = () => {
     activeKillLeader,
     activeVictory,
     activeWinnerStats,
+    activeTop3,
     showBlackBackdrop,
     hideOrdinaryHud,
     enqueueMapIntro,
@@ -74,6 +75,10 @@ const ObsOverlay = () => {
     enqueueVictory,
     syncPresentationFromServer,
     applyServerPresentationState,
+    triggerManualGraphic,
+    replayCurrentGraphic,
+    stopCurrentGraphic,
+    cancelPendingGraphic,
     clearAllAnimations,
   } = useBroadcastAnimationQueue(
     victoryAnimationEnabled,
@@ -87,6 +92,7 @@ const ObsOverlay = () => {
       winnerStatsEnabled,
       winnerStatsDurationMs: resolvedWinnerStatsGeom.durationMs,
       teamElimAnimEnabled,
+      graphicsTiming: template?.layout_geometry?.graphicsTiming || null,
     }
   );
 
@@ -233,6 +239,23 @@ const ObsOverlay = () => {
 
     socket.on('animations_cleared', (payload) => {
       clearAllAnimations(payload?.reason || null);
+    });
+
+    socket.on('director_graphic_triggered', (data) => {
+      if (!data?.action) return;
+      if (data.action === 'stop_current') {
+        stopCurrentGraphic();
+      } else if (data.action === 'cancel_pending') {
+        cancelPendingGraphic();
+      } else if (data.action === 'replay_current') {
+        replayCurrentGraphic();
+      } else if (data.action === 'return_gameplay') {
+        clearAllAnimations('return_gameplay');
+        setShowOverallBoard(false);
+        setWidgetVisibility((prev) => ({ ...prev, hideAll: false }));
+      } else if (data.graphicKey && data.payload) {
+        triggerManualGraphic(data.graphicKey, data.payload);
+      }
     });
 
     socket.on('map_intro_started', (payload) => {
@@ -403,7 +426,7 @@ const ObsOverlay = () => {
     return () => {
       socket.disconnect();
     };
-  }, [streamKey, refreshOverlaySnapshot, enqueueMapIntro, enqueueElimination, enqueueKillLeader, cancelKillLeader, enqueueVictory, syncPresentationFromServer, applyServerPresentationState, clearAllAnimations]);
+  }, [streamKey, refreshOverlaySnapshot, enqueueMapIntro, enqueueElimination, enqueueKillLeader, cancelKillLeader, enqueueVictory, syncPresentationFromServer, applyServerPresentationState, clearAllAnimations, triggerManualGraphic, replayCurrentGraphic, stopCurrentGraphic, cancelPendingGraphic]);
 
   const effectiveTransparent = isObsMode || bgMode === 'transparent';
 
@@ -441,6 +464,7 @@ const ObsOverlay = () => {
         mapIntroBanner={activeMapIntro}
         winnerBanner={activeVictory}
         winnerStatsBanner={activeWinnerStats}
+        top3Banner={activeTop3}
         prediction={prediction}
         showBlackBackdrop={showBlackBackdrop}
         widgetVisibility={{

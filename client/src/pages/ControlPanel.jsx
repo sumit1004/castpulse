@@ -184,8 +184,12 @@ const ControlPanel = () => {
     activeKillLeader,
     activeVictory,
     activeWinnerStats,
+    activeTop3,
     showBlackBackdrop,
     hideOrdinaryHud,
+    playbackMeta,
+    nextScheduledKey,
+    pendingCount,
     enqueueMapIntro,
     enqueueElimination,
     enqueueKillLeader,
@@ -193,6 +197,10 @@ const ControlPanel = () => {
     enqueueVictory,
     syncPresentationFromServer,
     applyServerPresentationState,
+    triggerManualGraphic,
+    replayCurrentGraphic,
+    stopCurrentGraphic,
+    cancelPendingGraphic,
     clearAllAnimations,
   } = useBroadcastAnimationQueue(
     victoryAnimationEnabled,
@@ -206,8 +214,21 @@ const ControlPanel = () => {
       winnerStatsEnabled,
       winnerStatsDurationMs: resolvedWinnerStatsGeom.durationMs,
       teamElimAnimEnabled,
+      graphicsTiming: overlayTemplate?.layout_geometry?.graphicsTiming || null,
     }
   );
+
+  const sendDirectorAction = (action) => {
+    if (!socket || !tournament?.stream_key) return;
+    socket.emit('director_action', { streamKey: tournament.stream_key, action });
+    if (action === 'stop_current') stopCurrentGraphic();
+    else if (action === 'cancel_pending') cancelPendingGraphic();
+    else if (action === 'replay_current') replayCurrentGraphic();
+    else if (action === 'return_gameplay') {
+      clearAllAnimations('return_gameplay');
+      setShowOverallBoard(false);
+    }
+  };
 
   const {
     socket,
@@ -575,7 +596,21 @@ const ControlPanel = () => {
     const unsubscribeMapIntroToggled = on('map_intro_toggled', handleMapIntroToggled);
     const unsubscribeWinnerStatsToggled = on('winner_stats_toggled', handleWinnerStatsToggled);
     const unsubscribeTeamElimToggled = on('team_elim_anim_toggled', handleTeamElimAnimToggled);
+    const handleDirectorGraphicTriggered = (data) => {
+      if (!data?.action) return;
+      if (data.action === 'stop_current') stopCurrentGraphic();
+      else if (data.action === 'cancel_pending') cancelPendingGraphic();
+      else if (data.action === 'replay_current') replayCurrentGraphic();
+      else if (data.action === 'return_gameplay') {
+        clearAllAnimations('return_gameplay');
+        setShowOverallBoard(false);
+      } else if (data.graphicKey && data.payload) {
+        triggerManualGraphic(data.graphicKey, data.payload);
+      }
+    };
+
     const unsubscribeLocked = on('tournament_locked', handleTournamentLocked);
+    const unsubscribeDirector = on('director_graphic_triggered', handleDirectorGraphicTriggered);
 
     if (socket) {
       socket.on('sync_room_state', handleSyncRoomState);
@@ -609,6 +644,7 @@ const ControlPanel = () => {
       unsubscribeWinnerStatsToggled();
       unsubscribeTeamElimToggled();
       unsubscribeLocked();
+      unsubscribeDirector();
       if (socket) {
         socket.off('permission_denied', handlePermissionDenied);
         socket.off('sync_room_state', handleSyncRoomState);
@@ -1843,6 +1879,7 @@ const ControlPanel = () => {
                 mapIntroBanner={activeMapIntro}
                 winnerBanner={activeVictory}
                 winnerStatsBanner={activeWinnerStats}
+                top3Banner={activeTop3}
                 prediction={livePrediction}
                 showBlackBackdrop={showBlackBackdrop}
                 widgetVisibility={{
@@ -2149,6 +2186,105 @@ const ControlPanel = () => {
                 title={isCompleted ? 'Locked: Tournament completed' : permissions.can_manage_players ? 'Trigger Winner Reveal' : 'Disabled: Requires Players permission'}
               >
                 Trigger Winner
+              </button>
+            </div>
+
+            {/* Dedicated Broadcast Director Controls (Live Playback State & Manual Scene Triggers) */}
+            <div className="cp-director-box" aria-label="Broadcast Director Controls">
+              <div className="cp-director-head">
+                <span className="cp-director-title">DIRECTOR PLAYBACK</span>
+                <span className="cp-director-state">
+                  {playbackMeta?.activeKey
+                    ? `${playbackMeta.activeKey.toUpperCase()} • ${Math.ceil((playbackMeta.remainingMs || 0) / 1000)}s`
+                    : presentationState}
+                  {pendingCount > 0 ? ` • Q:${pendingCount}` : ''}
+                </span>
+              </div>
+              <div className="cp-director-meta">
+                <span>Next: <strong>{nextScheduledKey || 'None'}</strong></span>
+                <span>Mode: <strong>{overlayTemplate?.layout_geometry?.graphicsTiming?.winnerStats?.triggerMode || 'manual_auto'}</strong></span>
+              </div>
+              <div className="cp-director-grid">
+                <button
+                  type="button"
+                  className="cp-dir-btn"
+                  disabled={!permissions.can_manage_overlay}
+                  onClick={() => sendDirectorAction('show_map_intro')}
+                  title="Show Map Introduction on live broadcast"
+                >
+                  Map Intro
+                </button>
+                <button
+                  type="button"
+                  className="cp-dir-btn"
+                  disabled={!permissions.can_manage_overlay}
+                  onClick={() => sendDirectorAction('show_victory')}
+                  title="Show BOOYAH / Chicken Dinner"
+                >
+                  {tournament.game_name === 'Free Fire' ? 'BOOYAH!' : 'WWCD'}
+                </button>
+                <button
+                  type="button"
+                  className="cp-dir-btn"
+                  disabled={!permissions.can_manage_overlay}
+                  onClick={() => sendDirectorAction('show_winner_stats')}
+                  title="Show Winner Team Statistics"
+                >
+                  Winner Stats
+                </button>
+                <button
+                  type="button"
+                  className="cp-dir-btn"
+                  disabled={!permissions.can_manage_overlay}
+                  onClick={() => sendDirectorAction('show_top3')}
+                  title="Show Top 3 Teams Performance Podium"
+                >
+                  Top 3 Podium
+                </button>
+                <button
+                  type="button"
+                  className={`cp-dir-btn ${showOverallBoard ? 'is-active' : ''}`}
+                  disabled={!permissions.can_manage_overlay}
+                  onClick={() => handleToggleOverallBoard()}
+                  title="View Overall Leaderboard"
+                >
+                  Overall LB
+                </button>
+                <button
+                  type="button"
+                  className="cp-dir-btn"
+                  disabled={!permissions.can_manage_overlay}
+                  onClick={() => sendDirectorAction('replay_current')}
+                  title="Replay Current or Last Graphic"
+                >
+                  Replay
+                </button>
+                <button
+                  type="button"
+                  className="cp-dir-btn is-warn"
+                  disabled={!permissions.can_manage_overlay}
+                  onClick={() => sendDirectorAction('stop_current')}
+                  title="Stop Current Graphic"
+                >
+                  Stop
+                </button>
+                <button
+                  type="button"
+                  className="cp-dir-btn is-warn"
+                  disabled={!permissions.can_manage_overlay}
+                  onClick={() => sendDirectorAction('cancel_pending')}
+                  title="Cancel Pending Queued Graphics"
+                >
+                  Cancel Q
+                </button>
+              </div>
+              <button
+                type="button"
+                className="cp-dir-return-btn"
+                disabled={!permissions.can_manage_overlay}
+                onClick={() => sendDirectorAction('return_gameplay')}
+              >
+                RETURN TO MAIN GAMEPLAY SCENE
               </button>
             </div>
           </div>
