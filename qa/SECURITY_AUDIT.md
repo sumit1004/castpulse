@@ -1,13 +1,12 @@
-# Security Audit Report
+# Security Audit Report (Reconciled)
 
-## 1. Automated Security & Integration Suite (`server/tests/securityAndIntegration.test.js`)
-- **Result:** **13/13 PASSED** (`0` failed, `0` skipped)
-- Covered: Security helpers & HTML escaping, upload magic-byte verification & path-traversal protection (`safeDeleteUpload`), Helmet security headers & CORS, guest 401 blocks, SQLi payload safety, Super Admin protection & multi-tenant isolation, organizer 403 enforcement, IDOR & foreign team injection prevention, crew password change (`token_version` bump), session revocation/logout/reset token hashing, Socket.IO room authorization, and HTTP `429` rate limiting.
+## 1. Automated Security & Integration Suites
+- `server/tests/securityAndIntegration.test.js`: **13/13 PASSED**
+- `server/tests/smtpAndRecovery.test.js`: **7/7 PASSED**
+- Production-mode CORS & `X-Robots-Tag: noindex, nofollow` verified in `qa_release_candidate_verification.mjs` (`PASS`).
 
-## 2. Password Recovery & SMTP Security (`server/tests/smtpAndRecovery.test.js`)
-- **Result:** **7/7 PASSED** (`0` failed, `0` skipped)
-- Reset tokens use `crypto.randomBytes(32)` stored strictly as SHA-256 hashes, single-use transactional consumption (`FOR UPDATE`), `APP_URL`-anchored links (immune to `Host` header spoofing), generic responses preventing user enumeration, and zero credential/token logging.
-
-## 3. Dependency Audit (`npm audit`)
-- **`server/`:** `0` vulnerabilities (fixed `mysql2` advisory via `npm audit fix`).
-- **`client/`:** `4` remaining (`2` moderate `esbuild`/`vite` dev-server only; `2` high/critical `react-router-dom` v7 breaking major upgrade deferred; `axios` and `ws` patched via `npm audit fix`).
+## 2. Dependency Audit (`npm audit --json`)
+- **Server (`server/`):** **`0` vulnerabilities** (`mysql2` advisory resolved via non-breaking `npm audit fix`).
+- **Client (`client/`):** **`2` dev-only vulnerabilities remaining** (production runtime dependencies have **`0` vulnerabilities** after upgrading `react-router-dom` to `^7.18.8` and verifying `vite build` + all routes):
+  - `react-router` / `react-router-dom`: **FIXED** (upgraded `6.x -> ^7.18.8`, resolving `GHSA-x8j4-g9rr-8j87`, `GHSA-wrjc-x8rr-h8h6`, `GHSA-337j-9hxr-rhxg`, `GHSA-7m2v-44vx-v55w`).
+  - `esbuild <= 0.24.2` (`GHSA-67mh-4wv8-2f99`, moderate) & `vite <= 6.4.5` (`GHSA-p4f5-76q4-ffq7`, critical; `GHSA-587h-7wmj-h5pm`, high; dev-server only): **DevDependency only** — never bundled into `client/dist/` or executed in production (`SERVE_CLIENT=true`). Fix requires breaking major upgrade to `vite@8.4.6`; mitigate by never exposing `vite` dev server publicly.

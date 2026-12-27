@@ -1,23 +1,18 @@
-# CastPulse — Final QA & Production Readiness Report
+# CastPulse — Final QA & Production Readiness Report (Reconciled)
 
 **Audit Date:** 2026-12-27  
-**Verdict:** **CONDITIONALLY READY FOR PRODUCTION RELEASE** *(Ready for launch once production `.env` values such as `APP_URL`, `CLIENT_URL`, `ALLOWED_ORIGINS`, and `NODE_ENV=production` are set on the target host; Firefox/WebKit and native OBS Studio binary testing remain `NOT TESTED` in this Windows Chromium-only environment).*
+**Verdict:** **CONDITIONALLY READY**  
+*(All code, build, security, production-mode serving, interactive CRUD, Champion Rush restart-persistence, and Chromium responsive checks pass. Final release sign-off requires host-level production `.env` configuration, user confirmation of inbox email receipt, and manual native OBS Studio / Safari / Firefox spot-checks where required).*
 
-## Executive Summary
-| Metric | Result |
-|---|---:|
-| Frontend Routes Discovered / Tested | 22 / 22 (`PASS`) |
-| Backend API Endpoints Discovered / Tested | 43 / 43 (`PASS` across functional & negative checks) |
-| Socket.IO Events Discovered | 24 (`PASS` across live scoring, player lifecycle, director controls & auth) |
-| Automated Test Suites Executed | 5 suites (`securityAndIntegration`, `smtpAndRecovery`, `qa_full_backend_and_stress`, `qa_frontend_responsive_perf`, `verify_public_v50` / `verify_v40_unified_design`) |
-| Passed Tests | All executed assertions passed (`0` failed, `0` skipped) |
-| Security Dependency Audit (`server`) | `0` vulnerabilities (after non-breaking `npm audit fix` on `mysql2`) |
-| Security Dependency Audit (`client`) | `4` remaining (`esbuild`/`vite` dev-server only; `react-router-dom` v7 major upgrade deferred to avoid breaking changes) |
-| 1080p OBS Overlay Frame Timing | `16.67 ms` avg / `16.80 ms` max (`60 FPS`) |
-
-## Key Evidence & Artifacts
-- Coverage & Matrix: [FEATURE_COVERAGE_MATRIX.md](FEATURE_COVERAGE_MATRIX.md), [ROUTE_COVERAGE.md](ROUTE_COVERAGE.md), [API_COVERAGE.md](API_COVERAGE.md)
-- Bugs & Security: [BUG_REGISTER.md](BUG_REGISTER.md), [SECURITY_AUDIT.md](SECURITY_AUDIT.md)
-- Performance & Responsive: [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md), [RESPONSIVE_REPORT.md](RESPONSIVE_REPORT.md)
-- Release & Operations: [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md), [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md), [ROLLBACK_GUIDE.md](ROLLBACK_GUIDE.md)
-- Screenshots: `qa/screenshots/` (`qa_dashboard.png`, `qa_settings.png`, `qa_templates.png`, `qa_tournaments.png`, `qa_tournament_hub.png`, `qa_control_panel.png`, `qa_admin.png`, `qa_obs_overlay_1080p.png`)
+## Verified Summary
+| Metric | Verified Result |
+|---|---|
+| Frontend Routes | `22` routes in `App.jsx`; `17` tested directly in Chromium (`10` public across `1440px`/`390px`/`320px`, `7` auth at `1440px`), `2` redirects (`/register`, `/dashboard/org`), `3` alias/fallback routes |
+| Backend API Endpoints | `43` endpoints discovered; core positive, negative (`400`/`401`/`403`/`404`/`429`), IDOR, and concurrent tests passed |
+| Socket.IO Events | `24` handlers discovered; live scoring, `clientEventId` deduplication, player lifecycle, director playback, CR, and room auth verified |
+| Production Mode (`NODE_ENV=production`) | Verified via `qa_release_candidate_verification.mjs` (`SERVE_CLIENT=true`, `X-Robots-Tag: noindex`, CORS rejection, interactive login/template save/reload, CR server-restart persistence) |
+| Server Dependency Audit (`npm audit`) | `0` vulnerabilities |
+| Client Dependency Audit (`npm audit`) | `0` production runtime vulnerabilities (`react-router-dom` upgraded to `^7.18.8`); `2` dev-only advisories (`esbuild`/`vite` dev server) |
+| Idle 1080p Overlay Frame Timing | `16.67 ms` avg / `16.80 ms` max (`60 FPS`, 30-frame window) |
+| Active Transition 1080p Profile (headless `--disable-gpu`) | `23.40 ms` avg / `50.00 ms` p95 / `66.70 ms` max across `138` frames, `+1.39 MB` JS heap |
+| Native OBS Studio / Firefox / WebKit / 30-Min Soak | **NOT TESTED** in automated run (OBS binary present at `C:\Program Files\obs-studio`, manual verification required; Firefox/WebKit Playwright engines not installed) |
