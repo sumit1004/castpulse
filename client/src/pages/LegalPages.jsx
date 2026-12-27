@@ -124,9 +124,9 @@ export const PrivacyPage = () => (
     </section>
 
     <section className="legal-section">
-      <h2>2. How We Use Transactional Email (Resend)</h2>
+      <h2>2. How We Use Transactional Email (SMTP)</h2>
       <p>
-        We use the Resend SDK solely to deliver operational transactional emails: administrator access request notifications, approved account credential onboarding, and time-limited (15-minute), SHA-256-hashed password reset instructions. We never send third-party marketing blasts.
+        We use authenticated SMTP transactional email solely to deliver operational emails: administrator access request notifications, approved account credential onboarding, and time-limited (30-minute), SHA-256-hashed password reset instructions. We never send third-party marketing blasts.
       </p>
     </section>
 

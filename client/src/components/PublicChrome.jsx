@@ -1,25 +1,68 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import BrandLogo from './BrandLogo';
 
-export const PublicNavbar = () => (
-  <header className="cp-navbar" role="banner">
-    <nav className="cp-navbar-inner" aria-label="Main navigation">
-      <Link to="/" className="cp-navbar-brand" aria-label="CASTPULSE Home">
-        <BrandLogo size="sm" />
-      </Link>
+export const PublicNavbar = () => {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-      <div className="cp-navbar-actions">
-        <Link to="/login" className="cp-nav-btn cp-nav-btn-ghost">
-          Sign In
+  const closeMenu = () => setMobileMenuOpen(false);
+
+  return (
+    <header className="cp-navbar" role="banner">
+      <nav className="cp-navbar-inner" aria-label="Main navigation">
+        <Link to="/" className="cp-navbar-brand" aria-label="CASTPULSE Home" onClick={closeMenu}>
+          <BrandLogo size="sm" />
         </Link>
-        <Link to="/request-access" className="cp-nav-btn cp-nav-btn-gold">
-          Request Access
-        </Link>
-      </div>
-    </nav>
-  </header>
-);
+
+        <div className="cp-navbar-links">
+          <a href="/#features" className="cp-nav-link">Features</a>
+          <a href="/#how-it-works" className="cp-nav-link">Workflow</a>
+          <Link to="/obs-guide" className="cp-nav-link">OBS Guide</Link>
+        </div>
+
+        <div className="cp-navbar-actions">
+          <Link to="/login" className="cp-nav-btn cp-nav-btn-ghost">
+            Sign In
+          </Link>
+          <Link to="/request-access" className="cp-nav-btn cp-nav-btn-gold">
+            Get Started
+          </Link>
+        </div>
+
+        <button
+          type="button"
+          className="cp-mobile-menu-toggle"
+          aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+          aria-expanded={mobileMenuOpen}
+          aria-controls="cp-mobile-nav-drawer"
+          onClick={() => setMobileMenuOpen((v) => !v)}
+        >
+          <span className={`cp-hamburger ${mobileMenuOpen ? 'is-open' : ''}`} aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </span>
+        </button>
+      </nav>
+
+      {mobileMenuOpen && (
+        <div id="cp-mobile-nav-drawer" className="cp-mobile-nav-drawer" role="region" aria-label="Mobile navigation">
+          <a href="/#features" className="cp-mobile-nav-link" onClick={closeMenu}>Features</a>
+          <a href="/#how-it-works" className="cp-mobile-nav-link" onClick={closeMenu}>Workflow</a>
+          <Link to="/obs-guide" className="cp-mobile-nav-link" onClick={closeMenu}>OBS Guide</Link>
+          <div className="cp-mobile-nav-ctas">
+            <Link to="/login" className="cp-nav-btn cp-nav-btn-ghost" onClick={closeMenu}>
+              Sign In
+            </Link>
+            <Link to="/request-access" className="cp-nav-btn cp-nav-btn-gold" onClick={closeMenu}>
+              Get Started
+            </Link>
+          </div>
+        </div>
+      )}
+    </header>
+  );
+};
 
 export const PublicFooter = () => (
   <footer className="cp-footer" role="contentinfo">
@@ -33,7 +76,7 @@ export const PublicFooter = () => (
         </p>
         <div className="cp-node-status">
           <span className="cp-node-dot" aria-hidden="true" />
-          <span>All Broadcast Nodes Operational</span>
+          <span>Production Broadcast Platform</span>
         </div>
       </div>
 
@@ -41,9 +84,9 @@ export const PublicFooter = () => (
         <div className="cp-footer-col">
           <h4 className="cp-footer-col-title">Platform</h4>
           <ul>
-            <li><Link to="/#features">Features</Link></li>
-            <li><Link to="/#how-it-works">How It Works</Link></li>
-            <li><Link to="/request-access">Request Access</Link></li>
+            <li><a href="/#features">Features</a></li>
+            <li><a href="/#how-it-works">How It Works</a></li>
+            <li><Link to="/request-access">Get Started</Link></li>
             <li><Link to="/login">Operator Login</Link></li>
           </ul>
         </div>
@@ -52,8 +95,8 @@ export const PublicFooter = () => (
           <h4 className="cp-footer-col-title">Resources</h4>
           <ul>
             <li><Link to="/obs-guide">OBS Setup Guide</Link></li>
-            <li><Link to="/#games">Supported Games (BGMI &amp; Free Fire MAX)</Link></li>
-            <li><Link to="/#features">Crew Permissions</Link></li>
+            <li><a href="/#games">Supported Games (BGMI &amp; Free Fire MAX)</a></li>
+            <li><a href="/#features">Crew Permissions</a></li>
           </ul>
         </div>
 

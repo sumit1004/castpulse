@@ -1,0 +1,8 @@
+# Bug Register
+
+| Bug ID | Feature | Severity | Root Cause | Fix & Verification | Status |
+|---|---|---|---|---|---|
+| QA-001 | Forgot Password Email Delivery | **P0** | Resend sandbox sender (`onboarding@resend.dev`) rejected recipient emails outside account owner while errors were silently swallowed; later, stale port `3001` Node process held pre-SMTP `.env` in memory. | Migrated to Nodemailer SMTP (`server/utils/mailer.js`), added startup `verifySmtpConfiguration()`, restarted backend on port `3001`, verified real `smtp.gmail.com:587` `SMTP_MAIL_ACCEPTED` + full reset/login flow. | **FIXED** |
+| QA-002 | Reset Password Concurrency & Account Restrictions | **P1** | `/forgot-password` did not check `is_active`/access dates; `/reset-password` lacked `FOR UPDATE` row lock. | Added `isAccountEligibleForRecovery()` and transactional `FOR UPDATE` + `affectedRows === 1` atomic consumption in `server/routes/auth.js`; verified in `smtpAndRecovery.test.js` (7/7 PASS). | **FIXED** |
+| QA-003 | `mysql2`, `axios`, `ws` Dependency Advisories | **P1** | Outdated transitive/direct versions flagged by `npm audit` (`mysql2 <= 3.24.6`, `axios`, `ws`). | Ran non-breaking `npm audit fix` in `server/` (`0` vulnerabilities) and `client/`. | **FIXED** |
+| QA-004 | `esbuild`/`vite` & `react-router-dom` v7 Advisories | **P3** | `npm audit` flags `esbuild` dev-server & `react-router-dom` v6 (`--force` upgrades to breaking major Vite 8 / RR v7). | Documented for scheduled major dependency upgrade; `esbuild` is dev-only and SSR hydration advisories do not apply to client-only SPA. | **OPEN (Deferred)** |

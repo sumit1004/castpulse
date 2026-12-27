@@ -21,6 +21,7 @@ import { getPool } from './db.js';
 import { apiLimiter } from './middleware/rateLimit.js';
 import { getJwtSecret } from './utils/security.js';
 import { logger } from './utils/logger.js';
+import { verifySmtpConfiguration } from './utils/mailer.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -219,6 +220,15 @@ async function startServer() {
     httpServer.listen(PORT, '0.0.0.0', () => {
       console.log(`Server running on port ${PORT} (${isProd ? 'production' : 'development'})`);
       console.log('WebSocket server ready');
+      verifySmtpConfiguration()
+        .then((smtpRes) => {
+          if (smtpRes.ok) {
+            console.log(`SMTP ready (${smtpRes.host}:${smtpRes.port}, from=${smtpRes.from})`);
+          } else {
+            console.warn(`[SMTP WARNING] ${smtpRes.errorType}: ${smtpRes.message}`);
+          }
+        })
+        .catch(() => {});
     });
   } catch (error) {
     console.error('Failed to start server:', error.message);

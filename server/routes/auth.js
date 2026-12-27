@@ -1,10 +1,15 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
-import { queryOne, execute } from '../db.js';
+import { queryOne, execute, withTransaction } from '../db.js';
 import { authenticateToken, generateToken } from '../middleware/auth.js';
 import { authLimiter, requestAccessLimiter } from '../middleware/rateLimit.js';
-import { sendAdminAccessRequestEmail, sendPasswordResetEmail } from '../utils/mailer.js';
+import {
+  sendAdminAccessRequestEmail,
+  sendPasswordResetEmail,
+  sendPasswordResetConfirmationEmail,
+  getPublicAppUrl,
+} from '../utils/mailer.js';
 import { logger } from '../utils/logger.js';
 import { disconnectUserSockets } from '../socket.js';
 
@@ -264,61 +269,92 @@ router.get('/me', authenticateToken, async (req, res) => {
 });
 
 /**
+ * Helper: verify account is active & within organizer access window
+ */
+function isAccountEligibleForRecovery(user) {
+  if (!user || !user.is_active) return false;
+  if (user.role === 'organizer') {
+    const now = new Date();
+    if (user.access_start_date && new Date(user.access_start_date) > now) return false;
+    if (user.access_expires_at && new Date(user.access_expires_at) < now) return false;
+  }
+  return true;
+}
+
+/**
  * POST /api/auth/forgot-password
- * Send secure 15-minute password reset link
+ * Send secure single-use password reset link (default 30 minutes)
  */
 router.post('/forgot-password', authLimiter, async (req, res) => {
   try {
-    const { email } = req.body;
-    if (!email) {
+    const { email } = req.body || {};
+    if (!email || typeof email !== 'string') {
       return res.status(400).json({ error: 'Email address is required' });
     }
 
     const cleanEmail = email.trim().toLowerCase();
-    const user = await queryOne('SELECT id, name, email FROM users WHERE LOWER(email) = ?', [cleanEmail]);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Please provide a valid email address' });
+    }
 
-    // Avoid user enumeration: always return success response
-    if (user) {
+    const user = await queryOne(
+      'SELECT id, name, email, role, is_active, access_start_date, access_expires_at FROM users WHERE LOWER(email) = ?',
+      [cleanEmail]
+    );
+
+    const rawMins = parseInt(process.env.RESET_TOKEN_EXPIRES_MINUTES || '30', 10);
+    const expiresMinutes = Number.isInteger(rawMins) ? Math.max(5, Math.min(60, rawMins)) : 30;
+
+    // Avoid user enumeration: always return generic success response
+    if (user && isAccountEligibleForRecovery(user)) {
       const rawToken = crypto.randomBytes(32).toString('hex');
       const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
 
-      // Use MySQL DATE_ADD(NOW(), INTERVAL 15 MINUTE) to prevent Node <-> MySQL timezone mismatch
+      // Overwriting reset_token_hash atomically invalidates any older reset token for this user
       await execute(
-        'UPDATE users SET reset_token_hash = ?, reset_token_expires = DATE_ADD(NOW(), INTERVAL 15 MINUTE) WHERE id = ?',
-        [tokenHash, user.id]
+        'UPDATE users SET reset_token_hash = ?, reset_token_expires = DATE_ADD(NOW(), INTERVAL ? MINUTE) WHERE id = ?',
+        [tokenHash, expiresMinutes, user.id]
       );
 
-      const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
-      const resetUrl = `${clientUrl}/reset-password/${rawToken}`;
+      const appUrl = getPublicAppUrl();
+      const resetUrl = `${appUrl}/reset-password/${rawToken}`;
 
-      try {
-        await sendPasswordResetEmail({
-          email: user.email,
-          name: user.name,
-          resetUrl,
+      const mailRes = await sendPasswordResetEmail({
+        email: user.email,
+        name: user.name,
+        resetUrl,
+        expiresMinutes,
+      });
+
+      if (!mailRes?.success) {
+        logger.error('FORGOT_PASSWORD_EMAIL_DISPATCH_FAILED', {
+          userId: user.id,
+          errorType: mailRes?.errorType || 'DELIVERY_FAILED',
         });
-      } catch (mailErr) {
-        console.error('Failed to dispatch password reset email:', mailErr.message);
       }
+    } else if (user && !isAccountEligibleForRecovery(user)) {
+      logger.security('PASSWORD_RESET_INELIGIBLE_ACCOUNT', { userId: user.id, ip: req.ip });
     }
 
     res.json({
       success: true,
-      message: 'If an account exists with that email address, a password reset link has been sent.',
+      message: 'If an eligible account exists with that email address, a password reset link has been sent.',
     });
   } catch (error) {
-    console.error('Forgot password error:', error);
+    logger.error('FORGOT_PASSWORD_ERROR', { message: error.message });
     res.status(500).json({ error: 'Failed to process password reset request' });
   }
 });
 
 /**
  * Reset password handler (Shared for both /reset-password and /reset-password/:token)
+ * Uses transactional row locking + conditional UPDATE for atomic single-use consumption.
  */
 const handleResetPassword = async (req, res) => {
   try {
     const rawToken = req.body?.token || req.params?.token || req.query?.token;
     const newPassword = req.body?.newPassword || req.body?.password;
+    const confirmPassword = req.body?.confirmPassword;
 
     if (!rawToken || !newPassword) {
       return res.status(400).json({ error: 'Reset token and new password are required' });
@@ -328,32 +364,70 @@ const handleResetPassword = async (req, res) => {
       return res.status(400).json({ error: 'Password must be between 8 and 128 characters' });
     }
 
-    const tokenHash = crypto.createHash('sha256').update(String(rawToken)).digest('hex');
-    const user = await queryOne(
-      'SELECT id, email FROM users WHERE reset_token_hash = ? AND reset_token_expires > NOW()',
-      [tokenHash]
-    );
+    if (confirmPassword !== undefined && confirmPassword !== newPassword) {
+      return res.status(400).json({ error: 'Passwords do not match' });
+    }
 
-    if (!user) {
+    const tokenHash = crypto.createHash('sha256').update(String(rawToken).trim()).digest('hex');
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+
+    const txResult = await withTransaction(async (tx) => {
+      const user = await tx.queryOne(
+        'SELECT id, name, email, role, is_active, access_start_date, access_expires_at FROM users WHERE reset_token_hash = ? AND reset_token_expires > NOW() FOR UPDATE',
+        [tokenHash]
+      );
+
+      if (!user) {
+        return { status: 'invalid' };
+      }
+
+      if (!isAccountEligibleForRecovery(user)) {
+        await tx.execute(
+          'UPDATE users SET reset_token_hash = NULL, reset_token_expires = NULL WHERE id = ?',
+          [user.id]
+        );
+        return { status: 'ineligible', userId: user.id };
+      }
+
+      const upd = await tx.execute(
+        `UPDATE users 
+         SET password_hash = ?, 
+             reset_token_hash = NULL, 
+             reset_token_expires = NULL, 
+             token_version = COALESCE(token_version, 1) + 1 
+         WHERE id = ? AND reset_token_hash = ?`,
+        [passwordHash, user.id, tokenHash]
+      );
+
+      if (!upd || upd.affectedRows !== 1) {
+        return { status: 'invalid' };
+      }
+
+      return { status: 'ok', user };
+    });
+
+    if (txResult.status === 'invalid') {
       logger.security('PASSWORD_RESET_INVALID_TOKEN', { ip: req.ip });
       return res.status(400).json({
         error: 'Password reset link is invalid or has expired. Please request a new one.',
       });
     }
 
-    const passwordHash = await bcrypt.hash(newPassword, 12);
-    await execute(
-      `UPDATE users 
-       SET password_hash = ?, 
-           reset_token_hash = NULL, 
-           reset_token_expires = NULL, 
-           token_version = COALESCE(token_version, 1) + 1 
-       WHERE id = ?`,
-      [passwordHash, user.id]
-    );
+    if (txResult.status === 'ineligible') {
+      logger.security('PASSWORD_RESET_INELIGIBLE_ACCOUNT', { userId: txResult.userId, ip: req.ip });
+      return res.status(403).json({
+        error: 'This account is currently inactive or expired. Please contact an administrator.',
+      });
+    }
 
-    disconnectUserSockets(user.id);
-    logger.security('PASSWORD_RESET_SUCCESS', { userId: user.id, ip: req.ip });
+    disconnectUserSockets(txResult.user.id);
+    logger.security('PASSWORD_RESET_SUCCESS', { userId: txResult.user.id, ip: req.ip });
+
+    // Send confirmation email asynchronously without blocking response
+    sendPasswordResetConfirmationEmail({
+      name: txResult.user.name,
+      email: txResult.user.email,
+    }).catch(() => {});
 
     res.json({
       success: true,

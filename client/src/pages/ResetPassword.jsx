@@ -45,7 +45,7 @@ const ResetPassword = () => {
     setError(null);
 
     try {
-      await authApi.resetPassword({ token, newPassword: password });
+      await authApi.resetPassword({ token, newPassword: password, confirmPassword });
       setIsSuccess(true);
       // Clean redirect to login after 1.5s
       setTimeout(() => {
@@ -109,6 +109,22 @@ const ResetPassword = () => {
                     Enter your new password below
                   </p>
                 </header>
+
+                {!token && (
+                  <div className="alert alert-danger animate-fadeIn" role="alert">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="alert-icon">
+                      <circle cx="12" cy="12" r="10" />
+                      <line x1="12" y1="8" x2="12" y2="12" />
+                      <line x1="12" y1="16" x2="12.01" y2="16" />
+                    </svg>
+                    <span>
+                      Missing or invalid reset token.{' '}
+                      <Link to="/forgot-password" style={{ color: '#ffd000', textDecoration: 'underline' }}>
+                        Request a new reset link
+                      </Link>
+                    </span>
+                  </div>
+                )}
 
                 {error && (
                   <div className="alert alert-danger animate-fadeIn" role="alert">

@@ -50,7 +50,7 @@ const ForgotPassword = () => {
             Reset Your <span>Studio Credentials</span>
           </h2>
           <p className="auth-showcase-desc">
-            We will dispatch a cryptographically signed password reset link valid for 15 minutes to your registered organizer email address.
+            We will dispatch a cryptographically signed password reset link valid for 30 minutes to your registered organizer email address.
           </p>
         </div>
 
@@ -79,7 +79,7 @@ const ForgotPassword = () => {
                 </div>
                 <h2 className="auth-success-title">Check Your Inbox</h2>
                 <p className="auth-success-text">
-                  If an account matches <strong>{email}</strong>, a password reset link has been dispatched. The link expires in <strong>15 minutes</strong>.
+                  If an eligible account matches <strong>{email}</strong>, a password reset link has been dispatched. The link expires in <strong>30 minutes</strong>.
                 </p>
                 <Link to="/login" className="btn-esports auth-submit" style={{ display: 'inline-flex', justifyContent: 'center' }}>
                   Return to Studio Login
@@ -90,7 +90,7 @@ const ForgotPassword = () => {
                 <header className="auth-header">
                   <h1 className="auth-title">Forgot Password?</h1>
                   <p className="auth-subtitle">
-                    Enter your email to receive a secure 15-minute reset link
+                    Enter your email to receive a secure 30-minute reset link
                   </p>
                 </header>
 
