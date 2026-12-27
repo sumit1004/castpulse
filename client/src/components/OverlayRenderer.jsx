@@ -3,6 +3,11 @@ import { getMediaUrl, resolveAssetUrl } from '../utils/mediaUrl';
 import { resolveTeamTag } from '../utils/teamTag';
 import { resolveMapEntry } from '../utils/mapCatalog';
 import {
+  resolveBroadcastTheme,
+  buildThemeCssVars,
+  mixHex,
+} from '../utils/broadcastTheme';
+import {
   countTeamHealth,
   buildSyncedPlayerPatch,
   buildStatusesFromSampleCounts,
@@ -17,7 +22,12 @@ export { getMediaUrl, resolveAssetUrl };
 export const DEFAULT_LAYOUT_GEOMETRY = {
   autoTop4Mode: true,
   themeColors: {
+    themeId: 'champ-gold',
+    primaryColor: '#24145c',
+    secondaryColor: '#170c3d',
     accentColor: '#ffd000',
+    bgColor: '#10082b',
+    panelColor: '#1c1047',
     rowBgColor: '#24145c',
     textColor: '#ffffff',
     aliveBarColor: '#ffd000',
@@ -70,7 +80,7 @@ export const DEFAULT_LAYOUT_GEOMETRY = {
     scale: 1.0,
     showWinPercentage: true,
     pctFontSize: 16,
-    pctColor: '#38bdf8',
+    pctColor: null,
     pctSpacing: 10,
   },
   tournamentPill: { visible: true, x: 28, y: 28, anchor: 'top-left', scale: 1.0 },
@@ -99,16 +109,16 @@ export const DEFAULT_LAYOUT_GEOMETRY = {
     scale: 1.0,
     logoSize: 52,
     fontSize: 24,
-    textColor: '#ffffff',
-    bgColor: '#0e1018',
-    bgOpacity: 0.94,
-    accentColor: '#facc15',
+    textColor: null,
+    bgColor: null,
+    bgOpacity: 1,
+    accentColor: null,
     durationMs: 2500,
   },
   mapIntro: {
     enabled: true,
-    bgColor: '#090b12',
-    accentColor: '#facc15',
+    bgColor: null,
+    accentColor: null,
     durationMs: 4500,
     entranceStyle: 'cinematic-zoom',
     mapImageWidth: 880,
@@ -118,10 +128,10 @@ export const DEFAULT_LAYOUT_GEOMETRY = {
     mapNameX: 960,
     mapNameY: 830,
     mapNameFontSize: 74,
-    mapNameColor: '#ffffff',
+    mapNameColor: null,
     showMatchNumber: true,
     matchNumberFontSize: 26,
-    matchNumberColor: '#facc15',
+    matchNumberColor: null,
     showGameName: true,
     showLogo: true,
   },
@@ -130,22 +140,22 @@ export const DEFAULT_LAYOUT_GEOMETRY = {
     x: 960,
     y: 540,
     anchor: 'center',
-    width: 920,
+    width: 1440,
     scale: 1.0,
     showPhoto: true,
-    photoWidth: 760,
-    photoHeight: 340,
+    photoWidth: 360,
+    photoHeight: 220,
     showLogo: true,
-    logoSize: 76,
-    teamNameFontSize: 44,
-    teamNameColor: '#ffffff',
-    killFontSize: 64,
+    logoSize: 64,
+    teamNameFontSize: 32,
+    teamNameColor: null,
+    killFontSize: 44,
     showPlacement: true,
     showPlacementPoints: true,
     showMatchPoints: true,
-    bgColor: '#090b12',
-    accentColor: '#facc15',
-    durationMs: 5000,
+    bgColor: null,
+    accentColor: null,
+    durationMs: 6000,
   },
 };
 
@@ -420,6 +430,7 @@ const OverlayRenderer = ({
   isNewKillLeaderPreviewAnimating = false,
   previewMapIntro = null,
   isMapIntroPreviewAnimating = false,
+  previewVictory = null,
   previewWinnerStats = null,
   isWinnerStatsPreviewAnimating = false,
   previewPrediction = null,
@@ -448,6 +459,7 @@ const OverlayRenderer = ({
   const activeElimData = eliminationBanner || (editable && !isLiveObs ? previewElimination : null);
   const activeKillLeaderData = newKillLeaderBanner || (editable && !isLiveObs ? previewNewKillLeader : null);
   const activeMapIntroData = mapIntroBanner || (editable && !isLiveObs ? previewMapIntro : null);
+  const activeVictoryBanner = winnerBanner || (editable && !isLiveObs ? previewVictory : null);
   const activeWinnerStatsData = winnerStatsBanner || (editable && !isLiveObs ? previewWinnerStats : null);
 
   useEffect(() => {
@@ -539,22 +551,10 @@ const OverlayRenderer = ({
   };
 
   const extraElements = Array.isArray(template?.extra_elements) ? template.extra_elements : [];
-  const rawOpacity = template?.bg_opacity;
-  const bgOpacity =
-    rawOpacity !== undefined && rawOpacity !== null && Number(rawOpacity) > 0
-      ? Math.max(0.25, Math.min(1, Number(rawOpacity)))
-      : 0.92;
-
-  const accentColor =
-    template?.layout_geometry?.themeColors?.accentColor ||
-    template?.accent_color ||
-    '#ffd000';
-  const rowBgColor =
-    template?.layout_geometry?.themeColors?.rowBgColor || '#24145c';
-  const textColor =
-    template?.layout_geometry?.themeColors?.textColor || '#ffffff';
-  const aliveBarColor =
-    template?.layout_geometry?.themeColors?.aliveBarColor || accentColor;
+  const theme = resolveBroadcastTheme(template, geometry.themeColors);
+  const accentColor = theme.accentColor;
+  const rowBgColor = theme.primaryColor;
+  const textColor = theme.textColor;
 
   const lbGeom = geometry.leaderboard;
   const crownPosition = lbGeom.crownPosition === 'right' ? 'right' : 'left';
@@ -568,27 +568,10 @@ const OverlayRenderer = ({
     ? Math.max(0.15, Math.min(1.0, Number(lbGeom.qualifiedHighlightIntensity)))
     : 0.78;
 
-  const crBgStartRgb = mixHexColors(crHighlightColor, '#160d28', 0.22 + crHighlightIntensity * 0.22);
-  const crBgMidRgb = mixHexColors(crHighlightColor, '#120b24', 0.12 + crHighlightIntensity * 0.14);
-  const crTagTint = mixHexColors(crHighlightColor, '#ffffff', 0.68);
-  const crBorderAlpha = (0.45 + crHighlightIntensity * 0.45).toFixed(2);
-  const crGlowAlpha = (0.08 + crHighlightIntensity * 0.24).toFixed(2);
-
-  const canvasThemeVars = {
-    '--ov-accent': accentColor,
-    '--ov-accent-text': getContrastText(accentColor),
-    '--ov-row-bg': hexToRgba(rowBgColor, bgOpacity, 1),
-    '--ov-row-bg-dark': hexToRgba(rowBgColor, Math.min(1, bgOpacity + 0.04), 0.58),
-    '--ov-row-badge-bg': hexToRgba(rowBgColor, 0.95, 1.35),
-    '--ov-text': textColor,
-    '--ov-alive': aliveBarColor,
-    '--ov-border-accent': hexToRgba(accentColor, 0.45, 1),
-    '--ov-cr-bg-start': `rgba(${crBgStartRgb.r}, ${crBgStartRgb.g}, ${crBgStartRgb.b}, 0.96)`,
-    '--ov-cr-bg-mid': `rgba(${crBgMidRgb.r}, ${crBgMidRgb.g}, ${crBgMidRgb.b}, 0.96)`,
-    '--ov-cr-border': hexToRgba(crHighlightColor, Number(crBorderAlpha), 1),
-    '--ov-cr-glow': hexToRgba(crHighlightColor, Number(crGlowAlpha), 1),
-    '--ov-cr-tag-color': `rgb(${crTagTint.r}, ${crTagTint.g}, ${crTagTint.b})`,
-  };
+  const canvasThemeVars = buildThemeCssVars(theme, {
+    crColorOverride: crHighlightColor,
+    crIntensity: crHighlightIntensity,
+  });
 
   const isFlagOn = (val) => (val === undefined || val === null ? true : val !== false && val !== 0);
   const showRank = isFlagOn(template?.show_rank);
@@ -861,19 +844,16 @@ const OverlayRenderer = ({
   const klHeight = Math.max(56, Math.min(160, Number(klGeom.height) || 84));
   const klLogoSize = Math.min(Math.max(28, klHeight - 16), Math.max(28, Math.min(96, Number(klGeom.logoSize) || 52)));
   const klFontSize = Math.max(14, Math.min(44, Number(klGeom.fontSize) || 24));
-  const klTextColor = klGeom.textColor || '#ffffff';
-  const klBgColor = klGeom.bgColor || '#0e1018';
-  const klBgOpacity = Number.isFinite(Number(klGeom.bgOpacity))
-    ? Math.max(0.3, Math.min(1, Number(klGeom.bgOpacity)))
-    : 0.94;
-  const klAccentColor = klGeom.accentColor || '#facc15';
+  const klTextColor = klGeom.textColor || theme.textColor;
+  const klBgColor = klGeom.bgColor || theme.panelColor;
+  const klAccentColor = klGeom.accentColor || theme.accentColor;
   const klDurationMs = Math.max(1500, Math.min(6000, Number(klGeom.durationMs) || 2500));
 
   const isLeaderboardTransitionSuppressed =
     hideAll ||
     isFinalFourActive ||
     showBlackBackdrop ||
-    Boolean(winnerBanner) ||
+    Boolean(activeVictoryBanner) ||
     !isLeaderboardVisible;
   const {
     displayTeams,
@@ -894,6 +874,8 @@ const OverlayRenderer = ({
     >
       <div
         className={`overlay-canvas-1920 ${isLiveObs ? 'is-live-obs' : ''}`}
+        data-theme-id={theme.themeId}
+        data-theme-shape={theme.shapeStyle}
         style={{
           ...canvasThemeVars,
           transform: `scale(${scaleFactor})`,
@@ -1179,7 +1161,7 @@ const OverlayRenderer = ({
         {/* 4. Top-Center 4-Squad Strip Widget (with Integrated Numerical Win Probability) */}
         {(() => {
           const top4PctFontSize = Math.max(10, Math.min(28, Number(top4Geom.pctFontSize) || 16));
-          const top4PctColor = top4Geom.pctColor || '#38bdf8';
+          const top4PctColor = top4Geom.pctColor || theme.accentColor;
           const top4PctSpacing = Number.isFinite(Number(top4Geom.pctSpacing))
             ? Math.max(4, Math.min(24, Number(top4Geom.pctSpacing)))
             : 10;
@@ -1299,13 +1281,10 @@ const OverlayRenderer = ({
           );
           const mrGameFont = Math.max(11, Math.min(44, Number(mrGeom.gameFontSize) || 22));
           const mrMapFont = Math.max(9, Math.min(30, Number(mrGeom.mapFontSize) || 13));
-          const mrBgOpacity = Number.isFinite(Number(mrGeom.bgOpacity))
-            ? Math.max(0.2, Math.min(1, Number(mrGeom.bgOpacity)))
-            : 0.94;
-          const mrBgHex = mrGeom.bgColor || rowBgColor || '#160d38';
-          const mrTextColor = mrGeom.textColor || textColor || '#ffffff';
-          const mrAccentColor = mrGeom.accentColor || accentColor || '#ffd000';
-          const mrBorderColor = mrGeom.borderColor || hexToRgba(mrAccentColor, 0.55, 1);
+          const mrBgHex = mrGeom.bgColor || theme.panelColor;
+          const mrTextColor = mrGeom.textColor || theme.textColor;
+          const mrAccentColor = mrGeom.accentColor || theme.accentColor;
+          const mrBorderColor = mrGeom.borderColor || mrAccentColor;
           const mrLogoSrc = resolveAssetUrl(organization?.logo_url || tournament?.logo_url || tournament?.org_logo_url);
           const gameLabel = formatGameNumberLabel(tournament, matchLabel);
           const mapLabel = resolveMapNameLabel(tournament);
@@ -1329,14 +1308,11 @@ const OverlayRenderer = ({
                   height: `${mrHeight}px`,
                   padding: `${mrPadding}px`,
                   gap: `${mrGap}px`,
-                  background: `linear-gradient(135deg, ${hexToRgba(mrBgHex, Math.min(1, mrBgOpacity + 0.04), 0.78)} 0%, ${hexToRgba(mrBgHex, mrBgOpacity, 0.42)} 58%, ${hexToRgba('#070913', Math.min(1, mrBgOpacity + 0.05), 1)} 100%)`,
+                  backgroundColor: mrBgHex,
                   borderColor: mrBorderColor,
                   '--mr-accent': mrAccentColor,
-                  '--mr-accent-soft': hexToRgba(mrAccentColor, 0.24, 1),
-                  '--mr-accent-glow': hexToRgba(mrAccentColor, 0.42, 1),
                 }}
               >
-                <div className="ov-mr-texture" aria-hidden="true" />
                 <span className="ov-mr-corner-tr" aria-hidden="true" />
 
                 <div className="ov-mr-logo-bay">
@@ -1625,23 +1601,19 @@ const OverlayRenderer = ({
             <div
               className={`ov-kl-stage ${!editable || isNewKillLeaderPreviewAnimating ? 'is-animated' : 'is-static-preview'}`}
               style={{
-                background: `linear-gradient(90deg, ${hexToRgba(klBgColor, klBgOpacity, 0.85)} 0%, ${hexToRgba(klBgColor, Math.min(1, klBgOpacity + 0.02), 1.08)} 52%, ${hexToRgba(klBgColor, klBgOpacity, 0.82)} 100%)`,
-                borderColor: hexToRgba(klAccentColor, 0.58, 1),
+                backgroundColor: klBgColor,
+                borderColor: klAccentColor,
               }}
               role="status"
               aria-live="polite"
             >
               <div
                 className="ov-kl-accent-bar"
-                style={{
-                  background: `linear-gradient(180deg, ${klAccentColor} 0%, ${hexToRgba(klAccentColor, 0.82, 0.72)} 100%)`,
-                }}
+                style={{ backgroundColor: klAccentColor }}
               />
               <div
                 className="ov-kl-gold-sweep"
-                style={{
-                  background: `linear-gradient(90deg, transparent 0%, ${hexToRgba(klAccentColor, 0.3, 1)} 50%, transparent 100%)`,
-                }}
+                style={{ backgroundColor: klAccentColor }}
                 aria-hidden="true"
               />
 
@@ -1650,7 +1622,7 @@ const OverlayRenderer = ({
                 style={{
                   width: `${klLogoSize}px`,
                   height: `${klLogoSize}px`,
-                  borderColor: hexToRgba(klAccentColor, 0.42, 1),
+                  borderColor: klAccentColor,
                 }}
               >
                 {activeKillLeaderData.teamLogoUrl && !klLogoFailed ? (
@@ -1705,26 +1677,37 @@ const OverlayRenderer = ({
           <div className="ov-match-end-blackout" aria-hidden="true" />
         )}
 
-        {/* 9. Victory & Champion Rush Championship Reveal */}
-        {winnerBanner && (
+        {/* 9. Victory & Champion Rush Championship Reveal (Solid Theme Canvas) */}
+        {activeVictoryBanner && (
           <div
-            key={winnerBanner.eventId || winnerBanner.id || 'winner'}
+            key={activeVictoryBanner.eventId || activeVictoryBanner.id || 'winner'}
             className={`ov-champion-stage ${
-              winnerBanner.isTournamentChampion
+              activeVictoryBanner.isTournamentChampion
                 ? 'is-champion-rush-win'
-                : tournament?.game_name === 'Free Fire'
+                : (activeVictoryBanner.gameName || tournament?.game_name) === 'Free Fire'
                   ? 'is-ff-booyah'
                   : 'is-bgmi-wwcd'
             }`}
+            style={{
+              backgroundColor: activeVictoryBanner.isTournamentChampion
+                ? mixHex('#facc15', theme.bgColor, 0.1)
+                : theme.bgColor,
+            }}
             role="status"
             aria-live="polite"
           >
+            <div className="ov-stage-geom-bg" aria-hidden="true">
+              <div className="ov-geom-band is-top" />
+              <div className="ov-geom-band is-bottom" />
+              <div className="ov-geom-side-block is-left" />
+              <div className="ov-geom-side-block is-right" />
+            </div>
             <div className="ov-champ-victory-bg" aria-hidden="true">
-              {winnerBanner.isTournamentChampion ? (
+              {activeVictoryBanner.isTournamentChampion ? (
                 <div className="ov-champ-victory-text ov-champ-vt-cr">
                   <span>CHAMPION RUSH</span>
                 </div>
-              ) : tournament?.game_name === 'Free Fire' ? (
+              ) : (activeVictoryBanner.gameName || tournament?.game_name) === 'Free Fire' ? (
                 <div className="ov-champ-victory-text ov-champ-vt-ff">BOOYAH!</div>
               ) : (
                 <div className="ov-champ-victory-text ov-champ-vt-bgmi">
@@ -1735,7 +1718,7 @@ const OverlayRenderer = ({
             </div>
 
             <div className="ov-champ-v2-card">
-              {winnerBanner.isTournamentChampion ? (
+              {activeVictoryBanner.isTournamentChampion ? (
                 <>
                   <div className="ov-champ-cr-crown-row">
                     <CrownIcon size={58} />
@@ -1745,30 +1728,30 @@ const OverlayRenderer = ({
                     <span>&#9733; TOURNAMENT CHAMPION &#9733;</span>
                   </div>
                   <div className="ov-champ-cr-tourney">
-                    {winnerBanner.tournamentName || tournament?.tournament_name || 'TOURNAMENT'}
+                    {activeVictoryBanner.tournamentName || tournament?.tournament_name || 'TOURNAMENT'}
                   </div>
                 </>
               ) : (
                 <>
                   <div className="ov-champ-v2-heading">
-                    {tournament?.game_name === 'Free Fire'
+                    {(activeVictoryBanner.gameName || tournament?.game_name) === 'Free Fire'
                       ? 'BOOYAH!'
                       : 'WINNER WINNER CHICKEN DINNER'}
                   </div>
                   <div className="ov-champ-ribbon">
                     <span>
-                      &#9733; MATCH {winnerBanner.matchNumber || tournament?.current_match_number || 1} CHAMPION &#9733;
+                      &#9733; MATCH {activeVictoryBanner.matchNumber || tournament?.current_match_number || 1} CHAMPION &#9733;
                     </span>
                   </div>
                 </>
               )}
 
               <div className="ov-champ-v2-showcase">
-                {winnerBanner.team_image_url && (
+                {activeVictoryBanner.team_image_url && (
                   <div className="ov-champ-v2-photo-frame">
                     <img
-                      src={resolveAssetUrl(winnerBanner.team_image_url)}
-                      alt={winnerBanner.team_name}
+                      src={resolveAssetUrl(activeVictoryBanner.team_image_url)}
+                      alt={activeVictoryBanner.team_name}
                       className="ov-champ-v2-photo"
                     />
                   </div>
@@ -1776,41 +1759,41 @@ const OverlayRenderer = ({
 
                 <div className="ov-champ-v2-identity">
                   <div className="ov-champ-v2-logo-wrap">
-                    {winnerBanner.team_logo_url ? (
+                    {activeVictoryBanner.team_logo_url ? (
                       <img
-                        src={resolveAssetUrl(winnerBanner.team_logo_url)}
-                        alt={winnerBanner.team_tag || winnerBanner.team_name}
+                        src={resolveAssetUrl(activeVictoryBanner.team_logo_url)}
+                        alt={activeVictoryBanner.team_tag || activeVictoryBanner.team_name}
                         className="ov-champ-v2-logo"
                       />
                     ) : (
                       <span className="ov-champ-logo-monogram">
-                        {(winnerBanner.team_tag || winnerBanner.team_name || 'WIN').slice(0, 4).toUpperCase()}
+                        {(activeVictoryBanner.team_tag || activeVictoryBanner.team_name || 'WIN').slice(0, 4).toUpperCase()}
                       </span>
                     )}
                   </div>
 
                   <div className="ov-champ-team-name">
-                    {winnerBanner.team_name || winnerBanner.team_tag}
+                    {activeVictoryBanner.team_name || activeVictoryBanner.team_tag}
                   </div>
 
                   <div className="ov-champ-v2-stats-row">
-                    {winnerBanner.isTournamentChampion ? (
+                    {activeVictoryBanner.isTournamentChampion ? (
                       <div className="ov-champ-v2-stat-pill is-gold">
                         <span className="lbl">FINAL CUMULATIVE POINTS</span>
                         <span className="val">
-                          {winnerBanner.finalCumulativePoints ?? winnerBanner.totalPoints ?? 0} PTS
+                          {activeVictoryBanner.finalCumulativePoints ?? activeVictoryBanner.totalPoints ?? 0} PTS
                         </span>
                       </div>
                     ) : (
                       <>
                         <div className="ov-champ-v2-stat-pill">
                           <span className="lbl">MATCH KILLS</span>
-                          <span className="val">{winnerBanner.matchKills ?? winnerBanner.kills ?? 0}</span>
+                          <span className="val">{activeVictoryBanner.matchKills ?? activeVictoryBanner.kills ?? 0}</span>
                         </div>
                         <div className="ov-champ-v2-stat-pill is-gold">
                           <span className="lbl">MATCH POINTS</span>
                           <span className="val">
-                            {winnerBanner.matchTotalPoints ?? winnerBanner.totalPoints ?? 0} PTS
+                            {activeVictoryBanner.matchTotalPoints ?? activeVictoryBanner.totalPoints ?? 0} PTS
                           </span>
                         </div>
                       </>
@@ -1822,7 +1805,7 @@ const OverlayRenderer = ({
           </div>
         )}
 
-        {/* 10. Full-Screen Cinematic Map Introduction (Shared Renderer: OBS + ControlPanel + TemplateBuilder) */}
+        {/* 10. Full-Screen Cinematic Map Introduction (Solid Theme Architecture) */}
         {activeMapIntroData && (() => {
           const miGeom = geometry.mapIntro;
           const resolvedIntroMap = resolveMapEntry(
@@ -1839,8 +1822,8 @@ const OverlayRenderer = ({
           const miLogoSrc = resolveAssetUrl(
             activeMapIntroData.orgLogoUrl || organization?.logo_url || tournament?.logo_url || tournament?.org_logo_url
           );
-          const miBgColor = miGeom.bgColor || '#090b12';
-          const miAccent = miGeom.accentColor || '#facc15';
+          const miBgColor = miGeom.bgColor || theme.bgColor;
+          const miAccent = miGeom.accentColor || theme.accentColor;
           const miDurationMs = Math.max(2000, Math.min(10000, Number(activeMapIntroData.durationMs || miGeom.durationMs) || 4500));
           const miEntrance = miGeom.entranceStyle || 'cinematic-zoom';
           const miImgW = Math.max(320, Math.min(1680, Number(miGeom.mapImageWidth) || 880));
@@ -1850,7 +1833,7 @@ const OverlayRenderer = ({
           const miNameX = Number.isFinite(Number(miGeom.mapNameX)) ? Number(miGeom.mapNameX) : 960;
           const miNameY = Number.isFinite(Number(miGeom.mapNameY)) ? Number(miGeom.mapNameY) : 830;
           const miNameSize = Math.max(28, Math.min(140, Number(miGeom.mapNameFontSize) || 74));
-          const miNameColor = miGeom.mapNameColor || '#ffffff';
+          const miNameColor = miGeom.mapNameColor || theme.textColor;
           const miMatchSize = Math.max(14, Math.min(54, Number(miGeom.matchNumberFontSize) || 26));
           const miMatchColor = miGeom.matchNumberColor || miAccent;
           const isAnim = !editable || isMapIntroPreviewAnimating;
@@ -1862,16 +1845,20 @@ const OverlayRenderer = ({
               style={{
                 '--mi-duration': `${miDurationMs}ms`,
                 '--mi-accent': miAccent,
-                background: `radial-gradient(ellipse at 50% 42%, ${hexToRgba(miBgColor, 0.96, 1.35)} 0%, ${hexToRgba(miBgColor, 0.99, 0.72)} 100%)`,
+                backgroundColor: miBgColor,
               }}
               role="status"
               aria-live="polite"
             >
-              <div className="ov-mi-backdrop-glow" />
-              <div className="ov-mi-top-hairline" />
+              <div className="ov-stage-geom-bg" aria-hidden="true">
+                <div className="ov-geom-band is-top" style={{ backgroundColor: miAccent }} />
+                <div className="ov-geom-band is-bottom" style={{ backgroundColor: miAccent }} />
+                <div className="ov-geom-side-block is-left" />
+                <div className="ov-geom-side-block is-right" />
+              </div>
 
               {(miGeom.showLogo !== false || miGeom.showGameName !== false) && (
-                <div className="ov-mi-brand-bar">
+                <div className="ov-mi-brand-bar" style={{ borderColor: miAccent }}>
                   {miGeom.showLogo !== false && miLogoSrc && !miLogoFailed && (
                     <img
                       src={miLogoSrc}
@@ -1887,7 +1874,7 @@ const OverlayRenderer = ({
                 </div>
               )}
 
-              {/* Map Visual Container — strict object-fit: contain (never cropped or distorted) */}
+              {/* Map Visual Container — solid themed bezel + strict object-fit: contain (never cropped/recolored) */}
               <div
                 className="ov-mi-map-frame"
                 style={{
@@ -1895,8 +1882,13 @@ const OverlayRenderer = ({
                   top: `${miImgY}px`,
                   width: `${miImgW}px`,
                   height: `${miImgH}px`,
+                  borderColor: miAccent,
                 }}
               >
+                <span className="ov-mi-frame-corner is-tl" style={{ borderColor: miAccent }} aria-hidden="true" />
+                <span className="ov-mi-frame-corner is-tr" style={{ borderColor: miAccent }} aria-hidden="true" />
+                <span className="ov-mi-frame-corner is-bl" style={{ borderColor: miAccent }} aria-hidden="true" />
+                <span className="ov-mi-frame-corner is-br" style={{ borderColor: miAccent }} aria-hidden="true" />
                 {miImageUrl && !miImgFailed ? (
                   <img
                     src={miImageUrl}
@@ -1906,7 +1898,7 @@ const OverlayRenderer = ({
                     onError={() => setMiImgFailed(true)}
                   />
                 ) : (
-                  <div className="ov-mi-map-fallback">
+                  <div className="ov-mi-map-fallback" style={{ borderColor: miAccent }}>
                     <span className="ov-mi-fallback-tag">OFFICIAL ARENA MAP</span>
                     <span className="ov-mi-fallback-title">{miMapName}</span>
                     <span className="ov-mi-fallback-sub">{miGameName}</span>
@@ -1930,7 +1922,7 @@ const OverlayRenderer = ({
                       color: miMatchColor,
                     }}
                   >
-                    MATCH {String(miMatchNum).padStart(2, '0')}
+                    GAME {String(miMatchNum).padStart(2, '0')}
                     {miGeom.showGameName !== false ? ` • ${miGameName}` : ''}
                   </div>
                 )}
@@ -1943,182 +1935,247 @@ const OverlayRenderer = ({
                 >
                   {miMapName}
                 </div>
-                <div className="ov-mi-accent-rule" />
+                <div className="ov-mi-accent-rule" style={{ backgroundColor: miAccent }} />
               </div>
             </div>
           );
         })()}
 
-        {/* 11. Post-Match Winning Team Statistics Presentation (Shared Renderer: OBS + ControlPanel + TemplateBuilder) */}
+        {/* 11. Post-Match Top 3 Teams Presentation (Shared Renderer: OBS + ControlPanel + TemplateBuilder) */}
         {activeWinnerStatsData && (() => {
           const wsGeom = geometry.winnerStats;
-          const wsBgColor = wsGeom.bgColor || '#090b12';
-          const wsAccent = wsGeom.accentColor || '#facc15';
-          const wsWidth = Math.max(480, Math.min(1560, Number(wsGeom.width) || 920));
+          const wsBgColor = wsGeom.bgColor || theme.bgColor;
+          const wsAccent = wsGeom.accentColor || theme.accentColor;
+          const wsWidth = Math.max(820, Math.min(1760, Number(wsGeom.width) || 1440));
           const wsScale = Number(wsGeom.scale) || 1;
-          const wsPhotoW = Math.max(240, Math.min(1200, Number(wsGeom.photoWidth) || 760));
-          const wsPhotoH = Math.max(140, Math.min(620, Number(wsGeom.photoHeight) || 340));
-          const wsLogoSize = Math.max(36, Math.min(160, Number(wsGeom.logoSize) || 76));
-          const wsNameFont = Math.max(22, Math.min(82, Number(wsGeom.teamNameFontSize) || 44));
-          const wsNameColor = wsGeom.teamNameColor || '#ffffff';
-          const wsKillFont = Math.max(28, Math.min(110, Number(wsGeom.killFontSize) || 64));
-          const wsDurationMs = Math.max(2000, Math.min(10000, Number(wsGeom.durationMs) || 5000));
+          const wsPhotoW = Math.max(200, Math.min(620, Number(wsGeom.photoWidth) || 360));
+          const wsPhotoH = Math.max(120, Math.min(360, Number(wsGeom.photoHeight) || 220));
+          const wsLogoSize = Math.max(36, Math.min(120, Number(wsGeom.logoSize) || 64));
+          const wsNameFont = Math.max(18, Math.min(54, Number(wsGeom.teamNameFontSize) || 32));
+          const wsNameColor = wsGeom.teamNameColor || theme.textColor;
+          const wsKillFont = Math.max(24, Math.min(72, Number(wsGeom.killFontSize) || 44));
+          const wsDurationMs = Math.max(5500, Math.min(12000, Number(activeWinnerStatsData.durationMs || wsGeom.durationMs) || 6000));
           const wsX = Number.isFinite(Number(wsGeom.x)) ? Number(wsGeom.x) : 960;
           const wsY = Number.isFinite(Number(wsGeom.y)) ? Number(wsGeom.y) : 540;
           const wsAnchor = wsGeom.anchor || 'center';
           const isAnim = !editable || isWinnerStatsPreviewAnimating;
 
-          const hasPhotoToShow = Boolean(
-            wsGeom.showPhoto !== false && activeWinnerStatsData.team_image_url && !wsImgFailed
-          );
-          const teamLogoSrc =
-            wsGeom.showLogo !== false && activeWinnerStatsData.team_logo_url && !wsLogoFailed
-              ? resolveAssetUrl(activeWinnerStatsData.team_logo_url)
-              : null;
-          const teamName = activeWinnerStatsData.team_name || activeWinnerStatsData.team_tag || 'WINNER';
-          const teamTag = (activeWinnerStatsData.team_tag || teamName.slice(0, 4)).toUpperCase();
-          const matchKills = Number(activeWinnerStatsData.matchKills ?? activeWinnerStatsData.kills ?? 0);
-          const matchPlacement = Number(activeWinnerStatsData.placement_rank) || 1;
-          const matchPlacementPts = Number(activeWinnerStatsData.matchPlacementPoints ?? 0);
-          const matchTotalPts = Number(
-            activeWinnerStatsData.matchTotalPoints ?? (matchPlacementPts + matchKills)
-          );
           const gameIsFF = (activeWinnerStatsData.gameName || tournament?.game_name) === 'Free Fire';
           const matchNum = Number(activeWinnerStatsData.matchNumber || tournament?.current_match_number) || 1;
+          const winTag = gameIsFF ? 'BOOYAH' : 'CHICKEN DINNER';
+          const killPointValue = Number.isFinite(Number(tournament?.kill_point_value))
+            ? Number(tournament.kill_point_value)
+            : 1;
+
+          // Build authoritative Top 3 current-match teams (never cumulative ranking, never fabricated)
+          const rawTop3 =
+            Array.isArray(activeWinnerStatsData.top3Teams) && activeWinnerStatsData.top3Teams.length > 0
+              ? activeWinnerStatsData.top3Teams
+              : [
+                  {
+                    team_id: activeWinnerStatsData.id || activeWinnerStatsData.team_id || 1,
+                    team_name: activeWinnerStatsData.team_name || activeWinnerStatsData.team_tag || 'WINNER',
+                    team_tag: activeWinnerStatsData.team_tag || 'WIN',
+                    team_logo_url: activeWinnerStatsData.team_logo_url || null,
+                    team_image_url: activeWinnerStatsData.team_image_url || null,
+                    placement_rank: Number(activeWinnerStatsData.placement_rank) || 1,
+                    matchKills: Number(activeWinnerStatsData.matchKills ?? activeWinnerStatsData.kills ?? 0),
+                    matchPlacementPoints: Number(activeWinnerStatsData.matchPlacementPoints ?? 0),
+                    matchTotalPoints: Number(
+                      activeWinnerStatsData.matchTotalPoints ??
+                        ((Number(activeWinnerStatsData.matchPlacementPoints) || 0) +
+                          (Number(activeWinnerStatsData.matchKills ?? activeWinnerStatsData.kills ?? 0) * killPointValue))
+                    ),
+                  },
+                ];
+
+          const sortedTop3 = [...rawTop3]
+            .sort((a, b) => (Number(a.placement_rank) || 99) - (Number(b.placement_rank) || 99))
+            .slice(0, 3);
+
+          // Podium arrangement: 3 teams => [#2 left, #1 center elevated, #3 right]; 2 teams => [#1, #2]; 1 team => [#1]
+          const podiumList =
+            sortedTop3.length === 3
+              ? [sortedTop3[1], sortedTop3[0], sortedTop3[2]]
+              : sortedTop3;
+
+          const anyPhoto = podiumList.some((pt) => wsGeom.showPhoto !== false && pt?.team_image_url);
 
           return (
             <div
               key={`${activeWinnerStatsData.winnerStatsEventId || activeWinnerStatsData.eventId || 'ws'}-${isAnim ? 'anim' : 'static'}`}
-              className={`ov-winner-stats-stage ${isAnim ? 'is-animated' : 'is-static-preview'} ${hasPhotoToShow ? 'has-photo' : 'is-compact'}`}
+              className={`ov-winner-stats-stage ov-top3-stage ${isAnim ? 'is-animated' : 'is-static-preview'} ${anyPhoto ? 'has-photo' : 'is-compact'} count-${podiumList.length}`}
               style={{
                 '--ws-duration': `${wsDurationMs}ms`,
                 '--ws-accent': wsAccent,
-                background: `radial-gradient(ellipse at 50% 45%, ${hexToRgba(wsBgColor, 0.96, 1.3)} 0%, ${hexToRgba(wsBgColor, 0.99, 0.65)} 100%)`,
+                backgroundColor: wsBgColor,
               }}
               role="status"
               aria-live="polite"
             >
+              <div className="ov-stage-geom-bg" aria-hidden="true">
+                <div className="ov-geom-band is-top" style={{ backgroundColor: wsAccent }} />
+                <div className="ov-geom-band is-bottom" style={{ backgroundColor: wsAccent }} />
+                <div className="ov-geom-side-block is-left" />
+                <div className="ov-geom-side-block is-right" />
+              </div>
+
               <div
-                className="ov-ws-card"
+                className="ov-top3-container"
                 style={{
                   left: `${wsX}px`,
                   top: `${wsY}px`,
                   width: `${wsWidth}px`,
                   transform: getAnchorTransform(wsAnchor, wsScale, 'center'),
-                  borderColor: hexToRgba(wsAccent, 0.48, 1),
                 }}
               >
-                {/* Upper Area: Uncropped Complete Team Photograph (omitted cleanly if missing) */}
-                {hasPhotoToShow && (
-                  <div
-                    className="ov-ws-photo-zone"
-                    style={{
-                      width: `${Math.min(wsWidth - 40, wsPhotoW)}px`,
-                      height: `${wsPhotoH}px`,
-                    }}
-                  >
-                    <img
-                      src={resolveAssetUrl(activeWinnerStatsData.team_image_url)}
-                      alt={teamName}
-                      className="ov-ws-photo"
-                      draggable={false}
-                      onError={() => setWsImgFailed(true)}
-                    />
+                <div className="ov-top3-header">
+                  <div className="ov-top3-kicker" style={{ color: wsAccent }}>
+                    {tournament?.tournament_name || 'CHAMPIONSHIP'} • MATCH {String(matchNum).padStart(2, '0')}
+                    {tournament?.current_map_name ? ` • ${String(tournament.current_map_name).toUpperCase()}` : ''}
                   </div>
-                )}
-
-                {/* Middle Strip: Winner Branding, Logo, and Full Team Name */}
-                <div className="ov-ws-identity-strip">
-                  {wsGeom.showLogo !== false && (
-                    <div
-                      className="ov-ws-logo-box"
-                      style={{
-                        width: `${wsLogoSize}px`,
-                        height: `${wsLogoSize}px`,
-                        borderColor: hexToRgba(wsAccent, 0.5, 1),
-                      }}
-                    >
-                      {teamLogoSrc ? (
-                        <img
-                          src={teamLogoSrc}
-                          alt={teamTag}
-                          className="ov-ws-logo"
-                          draggable={false}
-                          onError={() => setWsLogoFailed(true)}
-                        />
-                      ) : (
-                        <span className="ov-ws-logo-monogram">{teamTag.slice(0, 4)}</span>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="ov-ws-identity-meta">
-                    <div className="ov-ws-badge">
-                      {activeWinnerStatsData.isTournamentChampion
-                        ? `MATCH ${matchNum} VICTORY • TOURNAMENT CHAMPION`
-                        : gameIsFF
-                          ? `MATCH ${matchNum} • BOOYAH WINNER`
-                          : `MATCH ${matchNum} • CHICKEN DINNER WINNER`}
-                    </div>
-                    <div
-                      className="ov-ws-team-name"
-                      style={{
-                        fontSize: `${wsNameFont}px`,
-                        color: wsNameColor,
-                      }}
-                    >
-                      {teamName}
-                    </div>
+                  <div className="ov-top3-title" style={{ color: theme.textColor }}>
+                    TOP {podiumList.length} TEAMS PERFORMANCE
                   </div>
                 </div>
 
-                {/* Lower Area: Confirmed Current-Match Statistics */}
-                <div className="ov-ws-stats-grid">
-                  <div className="ov-ws-stat-box is-primary">
-                    <span className="ov-ws-stat-lbl">MATCH KILLS</span>
-                    <span
-                      className="ov-ws-stat-val"
-                      style={{ fontSize: `${wsKillFont}px` }}
-                    >
-                      {matchKills}
-                    </span>
-                  </div>
+                <div className={`ov-top3-grid is-cols-${podiumList.length}`}>
+                  {podiumList.map((pt, idx) => {
+                    const rankNum = Number(pt.placement_rank) || idx + 1;
+                    const isFirst = rankNum === 1;
+                    const teamName = pt.team_name || pt.team_tag || `TEAM #${rankNum}`;
+                    const teamTag = (pt.team_tag || teamName.slice(0, 4)).toUpperCase();
+                    const logoSrc = wsGeom.showLogo !== false && pt.team_logo_url ? resolveAssetUrl(pt.team_logo_url) : null;
+                    const photoSrc = wsGeom.showPhoto !== false && pt.team_image_url ? resolveAssetUrl(pt.team_image_url) : null;
+                    const matchKills = Number(pt.matchKills ?? pt.kills ?? 0);
+                    const matchPlacePts = Number(pt.matchPlacementPoints ?? 0);
+                    const matchTotalPts = Number(pt.matchTotalPoints ?? (matchPlacePts + matchKills * killPointValue));
 
-                  {wsGeom.showPlacement !== false && (
-                    <div className="ov-ws-stat-box">
-                      <span className="ov-ws-stat-lbl">MATCH PLACEMENT</span>
-                      <span
-                        className="ov-ws-stat-val"
-                        style={{ fontSize: `${Math.max(24, Math.round(wsKillFont * 0.72))}px` }}
+                    return (
+                      <div
+                        key={pt.team_id || `${rankNum}-${idx}`}
+                        className={`ov-top3-card ${isFirst ? 'is-rank-1' : `is-rank-${rankNum}`} ${photoSrc ? 'has-team-photo' : 'is-no-photo'}`}
+                        style={{
+                          borderColor: isFirst ? wsAccent : theme.borderColor,
+                        }}
                       >
-                        #{matchPlacement}
-                      </span>
-                    </div>
-                  )}
+                        <div
+                          className="ov-top3-card-topbar"
+                          style={{ backgroundColor: isFirst ? wsAccent : theme.borderColor }}
+                        >
+                          <span
+                            className="ov-top3-rank-badge"
+                            style={{
+                              backgroundColor: isFirst ? wsAccent : theme.secondaryColor,
+                              color: isFirst ? theme.accentTextColor : theme.textColor,
+                            }}
+                          >
+                            #{rankNum} {isFirst ? `• ${winTag}` : 'PLACE'}
+                          </span>
+                          {isFirst && activeWinnerStatsData.isTournamentChampion && (
+                            <span className="ov-top3-cr-pill">TOURNAMENT CHAMPION</span>
+                          )}
+                        </div>
 
-                  {wsGeom.showPlacementPoints !== false && (
-                    <div className="ov-ws-stat-box">
-                      <span className="ov-ws-stat-lbl">PLACEMENT PTS</span>
-                      <span
-                        className="ov-ws-stat-val"
-                        style={{ fontSize: `${Math.max(24, Math.round(wsKillFont * 0.72))}px` }}
-                      >
-                        {matchPlacementPts}
-                      </span>
-                    </div>
-                  )}
+                        {photoSrc ? (
+                          <div
+                            className="ov-top3-photo-zone"
+                            style={{
+                              height: `${isFirst ? Math.round(wsPhotoH * 1.12) : wsPhotoH}px`,
+                              maxWidth: `${wsPhotoW + (isFirst ? 60 : 0)}px`,
+                            }}
+                          >
+                            <img
+                              src={photoSrc}
+                              alt={teamName}
+                              className="ov-top3-photo ov-ws-photo"
+                              draggable={false}
+                              onError={(e) => {
+                                e.currentTarget.style.display = 'none';
+                              }}
+                            />
+                          </div>
+                        ) : null}
 
-                  {wsGeom.showMatchPoints !== false && (
-                    <div className="ov-ws-stat-box is-accent">
-                      <span className="ov-ws-stat-lbl">MATCH TOTAL PTS</span>
-                      <span
-                        className="ov-ws-stat-val"
-                        style={{ fontSize: `${Math.max(24, Math.round(wsKillFont * 0.78))}px`, color: wsAccent }}
-                      >
-                        {matchTotalPts}
-                      </span>
-                    </div>
-                  )}
+                        <div className="ov-top3-identity">
+                          {wsGeom.showLogo !== false && (
+                            <div
+                              className="ov-top3-logo-box"
+                              style={{
+                                width: `${isFirst ? Math.round(wsLogoSize * 1.1) : wsLogoSize}px`,
+                                height: `${isFirst ? Math.round(wsLogoSize * 1.1) : wsLogoSize}px`,
+                                borderColor: isFirst ? wsAccent : theme.borderColor,
+                              }}
+                            >
+                              {logoSrc ? (
+                                <img
+                                  src={logoSrc}
+                                  alt={teamTag}
+                                  className="ov-top3-logo ov-ws-logo"
+                                  draggable={false}
+                                  onError={(e) => {
+                                    e.currentTarget.style.display = 'none';
+                                  }}
+                                />
+                              ) : (
+                                <span className="ov-ws-logo-monogram">{teamTag.slice(0, 4)}</span>
+                              )}
+                            </div>
+                          )}
+                          <div className="ov-top3-name-wrap">
+                            <div className="ov-top3-tag" style={{ color: wsAccent }}>
+                              {teamTag}
+                            </div>
+                            <div
+                              className="ov-top3-team-name"
+                              style={{
+                                fontSize: `${isFirst ? Math.min(48, Math.round(wsNameFont * 1.08)) : wsNameFont}px`,
+                                color: wsNameColor,
+                              }}
+                            >
+                              {teamName}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="ov-top3-stats-row">
+                          <div className="ov-top3-stat is-primary">
+                            <span className="ov-top3-stat-lbl">ELIMS</span>
+                            <span
+                              className="ov-top3-stat-val"
+                              style={{ fontSize: `${isFirst ? Math.round(wsKillFont * 1.05) : wsKillFont}px` }}
+                            >
+                              {matchKills}
+                            </span>
+                          </div>
+
+                          {wsGeom.showPlacementPoints !== false && (
+                            <div className="ov-top3-stat">
+                              <span className="ov-top3-stat-lbl">PLACE PTS</span>
+                              <span
+                                className="ov-top3-stat-val"
+                                style={{ fontSize: `${Math.max(22, Math.round(wsKillFont * 0.85))}px` }}
+                              >
+                                {matchPlacePts}
+                              </span>
+                            </div>
+                          )}
+
+                          {wsGeom.showMatchPoints !== false && (
+                            <div className="ov-top3-stat is-total" style={{ borderColor: wsAccent }}>
+                              <span className="ov-top3-stat-lbl">MATCH PTS</span>
+                              <span
+                                className="ov-top3-stat-val"
+                                style={{ fontSize: `${isFirst ? Math.round(wsKillFont * 1.08) : wsKillFont}px`, color: wsAccent }}
+                              >
+                                {matchTotalPts}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>

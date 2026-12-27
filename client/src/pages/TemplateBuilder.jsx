@@ -11,6 +11,11 @@ import OverlayRenderer, {
 } from '../components/OverlayRenderer';
 import { getAllCatalogMaps, resolveMapEntry } from '../utils/mapCatalog';
 import {
+  PRO_BROADCAST_THEMES,
+  resolveBroadcastTheme,
+} from '../utils/broadcastTheme';
+import OverallStandingsBoard from '../components/OverallStandingsBoard';
+import {
   BUILTIN_PREVIEW_BACKGROUNDS,
   SAMPLE_ELIMINATION_PRESETS,
 } from '../utils/templatePreviewAssets';
@@ -59,13 +64,7 @@ const MOCK_TEAMS_16 = [
   { id: 16, slot_number: 16, team_name: 'Frost Legion', team_tag: 'FL', kills: 0, total_points: 6, champion_rush_qualified: false, p1_alive: false, p2_alive: false, p3_alive: false, p4_alive: false, is_eliminated: true },
 ];
 
-const PRO_THEMES = [
-  { id: 'champ-gold', name: 'Championship Gold & Purple', accentColor: '#ffd000', rowBgColor: '#24145c', textColor: '#ffffff', aliveBarColor: '#ffd000', opacity: 0.92 },
-  { id: 'cyber-cyan', name: 'Cyber Neon Cyan', accentColor: '#00f0ff', rowBgColor: '#0c1829', textColor: '#ffffff', aliveBarColor: '#00f0ff', opacity: 0.9 },
-  { id: 'crimson-inferno', name: 'Crimson Inferno', accentColor: '#ff2a55', rowBgColor: '#240b12', textColor: '#ffffff', aliveBarColor: '#ff4d6d', opacity: 0.92 },
-  { id: 'emerald-tactical', name: 'Emerald Tactical', accentColor: '#00e676', rowBgColor: '#0a2118', textColor: '#ffffff', aliveBarColor: '#00e676', opacity: 0.9 },
-  { id: 'stealth-obsidian', name: 'Stealth Obsidian', accentColor: '#ffffff', rowBgColor: '#121318', textColor: '#f8fafc', aliveBarColor: '#ffd000', opacity: 0.94 },
-];
+const PRO_THEMES = PRO_BROADCAST_THEMES;
 
 const NINE_POINTS = [
   { id: 'top-left', label: 'Top-Left', x: 28, y: 24 },
@@ -84,7 +83,7 @@ const WIDGET_META = [
   { key: 'eliminationBanner', label: 'Elimination Graphic' },
   { key: 'newKillLeader', label: 'New Kill Leader' },
   { key: 'mapIntro', label: 'Map Introduction' },
-  { key: 'winnerStats', label: 'Winner Statistics' },
+  { key: 'winnerStats', label: 'Winner Statistics (Top 3)' },
   { key: 'telemetryBar', label: 'Telemetry Bar' },
   { key: 'top4Box', label: 'Top-4 Squads' },
   { key: 'matchRibbon', label: 'Match Ribbon' },
@@ -163,6 +162,7 @@ const TemplateBuilder = () => {
   const [wsPreviewPresetId, setWsPreviewPresetId] = useState('sample-landscape');
   const [isWsPreviewAnimating, setIsWsPreviewAnimating] = useState(false);
   const wsAnimTimerRef = useRef(null);
+  const [fullScreenPreviewMode, setFullScreenPreviewMode] = useState('none'); // 'none' | 'mapIntro' | 'victory' | 'top3' | 'gameStandings' | 'overallStandings'
 
   const [formData, setFormData] = useState(INITIAL_FORM_STATE);
   const [extraImageFiles, setExtraImageFiles] = useState({});
@@ -445,6 +445,7 @@ const TemplateBuilder = () => {
 
   const handlePlayMapIntroPreview = () => {
     if (miAnimTimerRef.current) clearTimeout(miAnimTimerRef.current);
+    setFullScreenPreviewMode('mapIntro');
     setActiveWidget('mapIntro');
     setSelectedCanvasId('mapIntro');
     setIsMiPreviewAnimating(false);
@@ -458,55 +459,104 @@ const TemplateBuilder = () => {
   };
 
   const activeWsPreviewData = useMemo(() => {
+    const placeArr = formData.game_preset === 'Free Fire' ? [12, 9, 8] : [10, 6, 5];
+    const presetList = SAMPLE_ELIMINATION_PRESETS.filter((p) => p.teamImageUrl || p.teamLogoUrl);
+    const chosenPreset =
+      SAMPLE_ELIMINATION_PRESETS.find((p) => p.id === wsPreviewPresetId) ||
+      SAMPLE_ELIMINATION_PRESETS[0];
+
+    let rank1Team = {
+      team_id: 1,
+      team_name: chosenPreset.teamName,
+      team_tag: chosenPreset.teamTag,
+      team_logo_url: chosenPreset.teamLogoUrl,
+      team_image_url: chosenPreset.teamImageUrl,
+      kills: Number(chosenPreset.kills) || 12,
+    };
+
     if (wsPreviewPresetId.startsWith('real_')) {
       const tid = parseInt(wsPreviewPresetId.replace('real_', ''), 10);
       const real = realTournamentTeams.find((t) => t.id === tid);
       if (real) {
-        return {
-          eventId: `ws-preview-real-${real.id}`,
-          winnerStatsEventId: `ws-preview-real-${real.id}`,
+        rank1Team = {
+          team_id: real.id,
           team_name: real.team_name,
           team_tag: real.team_tag,
           team_logo_url: real.team_logo_url,
           team_image_url: real.team_image_url,
-          matchKills: Number(real.kills) || 12,
-          placement_rank: 1,
-          matchPlacementPoints: formData.game_preset === 'Free Fire' ? 12 : 10,
-          matchTotalPoints: (Number(real.kills) || 12) + (formData.game_preset === 'Free Fire' ? 12 : 10),
-          matchNumber: 1,
-          gameName: formData.game_preset === 'Free Fire' ? 'Free Fire' : 'BGMI',
+          kills: Number(real.kills) || 12,
         };
       }
     }
-    const preset =
-      SAMPLE_ELIMINATION_PRESETS.find((p) => p.id === wsPreviewPresetId) ||
-      SAMPLE_ELIMINATION_PRESETS[0];
-    const placePts = formData.game_preset === 'Free Fire' ? 12 : 10;
+
+    const otherSamples = presetList.filter((p) => p.id !== chosenPreset.id);
+    const rank2Source = otherSamples[0] || SAMPLE_ELIMINATION_PRESETS[1] || SAMPLE_ELIMINATION_PRESETS[0];
+    const rank3Source = otherSamples[1] || SAMPLE_ELIMINATION_PRESETS[2] || SAMPLE_ELIMINATION_PRESETS[0];
+
+    const top3Teams = [
+      {
+        team_id: rank1Team.team_id,
+        team_name: rank1Team.team_name,
+        team_tag: rank1Team.team_tag,
+        team_logo_url: rank1Team.team_logo_url,
+        team_image_url: rank1Team.team_image_url,
+        placement_rank: 1,
+        matchKills: rank1Team.kills,
+        matchPlacementPoints: placeArr[0],
+        matchTotalPoints: rank1Team.kills + placeArr[0],
+      },
+      {
+        team_id: 202,
+        team_name: rank2Source.teamName,
+        team_tag: rank2Source.teamTag,
+        team_logo_url: rank2Source.teamLogoUrl,
+        team_image_url: rank2Source.teamImageUrl,
+        placement_rank: 2,
+        matchKills: Math.max(4, Number(rank2Source.kills) || 8),
+        matchPlacementPoints: placeArr[1],
+        matchTotalPoints: Math.max(4, Number(rank2Source.kills) || 8) + placeArr[1],
+      },
+      {
+        team_id: 303,
+        team_name: rank3Source.teamName,
+        team_tag: rank3Source.teamTag,
+        team_logo_url: rank3Source.teamLogoUrl,
+        team_image_url: rank3Source.teamImageUrl,
+        placement_rank: 3,
+        matchKills: Math.max(3, Number(rank3Source.kills) || 6),
+        matchPlacementPoints: placeArr[2],
+        matchTotalPoints: Math.max(3, Number(rank3Source.kills) || 6) + placeArr[2],
+      },
+    ];
+
     return {
-      eventId: `ws-preview-${preset.id}`,
-      winnerStatsEventId: `ws-preview-${preset.id}`,
-      team_name: preset.teamName,
-      team_tag: preset.teamTag,
-      team_logo_url: preset.teamLogoUrl,
-      team_image_url: preset.teamImageUrl,
-      matchKills: preset.kills,
+      eventId: `ws-preview-${chosenPreset.id}`,
+      winnerStatsEventId: `ws-preview-${chosenPreset.id}`,
+      team_name: rank1Team.team_name,
+      team_tag: rank1Team.team_tag,
+      team_logo_url: rank1Team.team_logo_url,
+      team_image_url: rank1Team.team_image_url,
+      matchKills: top3Teams[0].matchKills,
       placement_rank: 1,
-      matchPlacementPoints: placePts,
-      matchTotalPoints: (Number(preset.kills) || 0) + placePts,
+      matchPlacementPoints: placeArr[0],
+      matchTotalPoints: top3Teams[0].matchTotalPoints,
       matchNumber: 1,
       gameName: formData.game_preset === 'Free Fire' ? 'Free Fire' : 'BGMI',
+      top3Teams,
+      durationMs: Math.max(5500, Number(formData.layout_geometry.winnerStats?.durationMs) || 6000),
     };
-  }, [wsPreviewPresetId, realTournamentTeams, formData.game_preset]);
+  }, [wsPreviewPresetId, realTournamentTeams, formData.game_preset, formData.layout_geometry.winnerStats?.durationMs]);
 
   const handlePlayWinnerStatsPreview = () => {
     if (wsAnimTimerRef.current) clearTimeout(wsAnimTimerRef.current);
+    setFullScreenPreviewMode('top3');
     setActiveWidget('winnerStats');
     setSelectedCanvasId('winnerStats');
     setIsWsPreviewAnimating(false);
     requestAnimationFrame(() => {
       setIsWsPreviewAnimating(true);
     });
-    const dur = Number(formData.layout_geometry.winnerStats?.durationMs) || 5000;
+    const dur = Math.max(5500, Number(formData.layout_geometry.winnerStats?.durationMs) || 6000);
     wsAnimTimerRef.current = setTimeout(() => {
       setIsWsPreviewAnimating(false);
     }, dur + 150);
@@ -531,31 +581,87 @@ const TemplateBuilder = () => {
     setFormData((prev) => ({
       ...prev,
       accent_color: theme.accentColor,
-      bg_opacity: theme.opacity,
+      bg_opacity: 1,
       layout_geometry: {
         ...prev.layout_geometry,
         themeColors: {
+          themeId: theme.id,
+          primaryColor: theme.primaryColor,
+          secondaryColor: theme.secondaryColor,
           accentColor: theme.accentColor,
-          rowBgColor: theme.rowBgColor,
+          bgColor: theme.bgColor,
+          panelColor: theme.panelColor,
+          panelAltColor: theme.panelAltColor,
+          rowBgColor: theme.primaryColor,
           textColor: theme.textColor,
           aliveBarColor: theme.aliveBarColor,
+        },
+        matchRibbon: {
+          ...(prev.layout_geometry.matchRibbon || {}),
+          bgColor: null,
+          textColor: null,
+          accentColor: null,
+          borderColor: null,
+        },
+        newKillLeader: {
+          ...(prev.layout_geometry.newKillLeader || {}),
+          bgColor: null,
+          textColor: null,
+          accentColor: null,
+        },
+        mapIntro: {
+          ...(prev.layout_geometry.mapIntro || {}),
+          bgColor: null,
+          accentColor: null,
+          mapNameColor: null,
+          matchNumberColor: null,
+        },
+        winnerStats: {
+          ...(prev.layout_geometry.winnerStats || {}),
+          bgColor: null,
+          accentColor: null,
+          teamNameColor: null,
+        },
+        top4Box: {
+          ...(prev.layout_geometry.top4Box || {}),
+          pctColor: null,
         },
       },
     }));
   };
 
   const updateThemeColor = (key, value) => {
-    setFormData((prev) => ({
-      ...prev,
-      accent_color: key === 'accentColor' ? value : prev.accent_color,
-      layout_geometry: {
-        ...prev.layout_geometry,
-        themeColors: {
-          ...prev.layout_geometry.themeColors,
-          [key]: value,
+    setFormData((prev) => {
+      const nextTc = {
+        ...prev.layout_geometry.themeColors,
+        themeId: 'custom',
+        [key]: value,
+      };
+      if (key === 'primaryColor' || key === 'rowBgColor') {
+        nextTc.primaryColor = value;
+        nextTc.rowBgColor = value;
+        delete nextTc.secondaryColor;
+        delete nextTc.panelColor;
+        delete nextTc.panelAltColor;
+        delete nextTc.borderColor;
+      }
+      if (key === 'accentColor') {
+        nextTc.aliveBarColor = value;
+        delete nextTc.borderColor;
+      }
+      return {
+        ...prev,
+        accent_color: key === 'accentColor' ? value : prev.accent_color,
+        layout_geometry: {
+          ...prev.layout_geometry,
+          themeColors: nextTc,
+          matchRibbon: { ...(prev.layout_geometry.matchRibbon || {}), bgColor: null, textColor: null, accentColor: null, borderColor: null },
+          newKillLeader: { ...(prev.layout_geometry.newKillLeader || {}), bgColor: null, textColor: null, accentColor: null },
+          mapIntro: { ...(prev.layout_geometry.mapIntro || {}), bgColor: null, accentColor: null, mapNameColor: null, matchNumberColor: null },
+          winnerStats: { ...(prev.layout_geometry.winnerStats || {}), bgColor: null, accentColor: null, teamNameColor: null },
         },
-      },
-    }));
+      };
+    });
   };
 
   const updateWidgetGeometry = (widgetKey, patch, recordHistory = true) => {
@@ -805,6 +911,7 @@ const TemplateBuilder = () => {
     }
   };
 
+  const activeThemeResolved = resolveBroadcastTheme(formData);
   const themeColors = formData.layout_geometry.themeColors || DEFAULT_LAYOUT_GEOMETRY.themeColors;
   const selectedExtra = formData.extra_elements.find((el) => el.id === selectedCanvasId) || null;
   const currentWidgetGeom = formData.layout_geometry[activeWidget] || {};
@@ -1062,6 +1169,9 @@ const TemplateBuilder = () => {
                       setActiveWidget(w.key);
                       setSelectedCanvasId(w.key);
                       setRightTab('element');
+                      if (w.key === 'mapIntro') setFullScreenPreviewMode('mapIntro');
+                      else if (w.key === 'winnerStats') setFullScreenPreviewMode('top3');
+                      else setFullScreenPreviewMode('none');
                     }}
                   >
                     <span>{w.label}</span>
@@ -1257,9 +1367,32 @@ const TemplateBuilder = () => {
               <span style={{ color: '#64748b' }}>•</span>
               <span style={{ color: '#94a3b8' }}>BG: {activePreviewBackground.label} (Preview Only)</span>
             </div>
-            <span style={{ fontSize: '0.7rem', color: '#71717a', fontFamily: 'var(--font-mono)' }}>
-              Click &amp; drag elements • Drag gold corner handle to resize
-            </span>
+            <div className="tb-fullscreen-preview-bar" role="group" aria-label="Full Screen Presentation Preview">
+              {[
+                { id: 'none', label: 'Live HUD' },
+                { id: 'mapIntro', label: 'Map Intro' },
+                { id: 'victory', label: 'Booyah / WWCD' },
+                { id: 'top3', label: 'Top 3 Teams' },
+                { id: 'gameStandings', label: 'Game Standings' },
+                { id: 'overallStandings', label: 'Overall Standings' },
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    setFullScreenPreviewMode(m.id);
+                    if (m.id === 'mapIntro') setSelectedCanvasId('mapIntro');
+                    else if (m.id === 'top3') setSelectedCanvasId('winnerStats');
+                    else if (m.id === 'none' && (selectedCanvasId === 'mapIntro' || selectedCanvasId === 'winnerStats')) {
+                      setSelectedCanvasId('leaderboard');
+                    }
+                  }}
+                  className={`tb-fs-preview-btn ${fullScreenPreviewMode === m.id ? 'is-active' : ''}`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="preview-canvas-scroller">
@@ -1314,25 +1447,44 @@ const TemplateBuilder = () => {
                   previewBackground={activePreviewBackground}
                   showGrid={showGrid}
                   previewElimination={
-                    selectedCanvasId === 'newKillLeader' || activeWidget === 'newKillLeader' || isKlPreviewAnimating
+                    fullScreenPreviewMode !== 'none' ||
+                    selectedCanvasId === 'newKillLeader' ||
+                    activeWidget === 'newKillLeader' ||
+                    isKlPreviewAnimating
                       ? null
                       : activeElimPreviewData
                   }
                   isPreviewAnimating={isPreviewAnimating}
                   previewNewKillLeader={
-                    selectedCanvasId === 'newKillLeader' || activeWidget === 'newKillLeader' || isKlPreviewAnimating
-                      ? activeKlPreviewData
-                      : null
+                    fullScreenPreviewMode !== 'none'
+                      ? null
+                      : selectedCanvasId === 'newKillLeader' ||
+                          activeWidget === 'newKillLeader' ||
+                          isKlPreviewAnimating
+                        ? activeKlPreviewData
+                        : null
                   }
                   isNewKillLeaderPreviewAnimating={isKlPreviewAnimating}
                   previewMapIntro={
-                    selectedCanvasId === 'mapIntro' || activeWidget === 'mapIntro' || isMiPreviewAnimating
+                    fullScreenPreviewMode === 'mapIntro' ||
+                    (fullScreenPreviewMode === 'none' &&
+                      (selectedCanvasId === 'mapIntro' || activeWidget === 'mapIntro' || isMiPreviewAnimating))
                       ? activeMiPreviewData
                       : null
                   }
                   isMapIntroPreviewAnimating={isMiPreviewAnimating}
+                  previewVictory={
+                    fullScreenPreviewMode === 'victory'
+                      ? {
+                          ...activeWsPreviewData,
+                          eventId: `victory-preview-${activeWsPreviewData.eventId}`,
+                        }
+                      : null
+                  }
                   previewWinnerStats={
-                    selectedCanvasId === 'winnerStats' || activeWidget === 'winnerStats' || isWsPreviewAnimating
+                    fullScreenPreviewMode === 'top3' ||
+                    (fullScreenPreviewMode === 'none' &&
+                      (selectedCanvasId === 'winnerStats' || activeWidget === 'winnerStats' || isWsPreviewAnimating))
                       ? activeWsPreviewData
                       : null
                   }
@@ -1340,6 +1492,34 @@ const TemplateBuilder = () => {
                   previewPrediction={computedPreviewPrediction}
                   previewLbHidden={previewLbHidden}
                 />
+                {(fullScreenPreviewMode === 'gameStandings' || fullScreenPreviewMode === 'overallStandings') && (
+                  <OverallStandingsBoard
+                    mode={fullScreenPreviewMode === 'gameStandings' ? 'game' : 'overall'}
+                    tournament={{
+                      tournament_name: formData.template_name || 'CHAMPIONSHIP SERIES',
+                      game_name: formData.game_preset === 'Universal' ? 'Free Fire' : formData.game_preset,
+                      current_match_number: 1,
+                      current_map_name: formData.game_preset === 'BGMI' ? 'Erangel' : 'Bermuda',
+                      stage_label: 'GRAND FINALS',
+                      total_teams: previewTeams.length,
+                      kill_point_value: 1,
+                      champion_rush_enabled: previewChampionRush,
+                      champion_rush_target: 100,
+                    }}
+                    template={formData}
+                    organization={organization}
+                    teams={previewTeams.map((t, i) => ({
+                      ...t,
+                      placement_rank: i + 1,
+                      placement_points: [12, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 0][i] || 0,
+                      team_image_url:
+                        i < 3 ? activeWsPreviewData?.top3Teams?.[i]?.team_image_url || t.team_image_url : t.team_image_url,
+                      team_logo_url:
+                        i < 3 ? activeWsPreviewData?.top3Teams?.[i]?.team_logo_url || t.team_logo_url : t.team_logo_url,
+                    }))}
+                    visible={true}
+                  />
+                )}
               </div>
             </div>
           </div>
@@ -2468,44 +2648,47 @@ const TemplateBuilder = () => {
                       />
                     </div>
 
-                    <div className="color-pickers-list">
-                      <label className="color-picker-row">
-                        <span>Background Color</span>
-                        <div className="color-picker-right">
-                          <span className="color-hex-code">{currentWidgetGeom.bgColor || '#0e1018'}</span>
-                          <input
-                            type="color"
-                            value={currentWidgetGeom.bgColor || '#0e1018'}
-                            onChange={(e) => updateWidgetGeometry('newKillLeader', { bgColor: e.target.value })}
-                            className="color-native-input"
-                          />
-                        </div>
-                      </label>
-                      <label className="color-picker-row">
-                        <span>Text Color</span>
-                        <div className="color-picker-right">
-                          <span className="color-hex-code">{currentWidgetGeom.textColor || '#ffffff'}</span>
-                          <input
-                            type="color"
-                            value={currentWidgetGeom.textColor || '#ffffff'}
-                            onChange={(e) => updateWidgetGeometry('newKillLeader', { textColor: e.target.value })}
-                            className="color-native-input"
-                          />
-                        </div>
-                      </label>
-                      <label className="color-picker-row">
-                        <span>Accent Color</span>
-                        <div className="color-picker-right">
-                          <span className="color-hex-code">{currentWidgetGeom.accentColor || '#facc15'}</span>
-                          <input
-                            type="color"
-                            value={currentWidgetGeom.accentColor || '#facc15'}
-                            onChange={(e) => updateWidgetGeometry('newKillLeader', { accentColor: e.target.value })}
-                            className="color-native-input"
-                          />
-                        </div>
-                      </label>
-                    </div>
+                    <details className="tb-advanced-details">
+                      <summary>Advanced Colors (Optional Override)</summary>
+                      <div className="color-pickers-list">
+                        <label className="color-picker-row">
+                          <span>Background Color</span>
+                          <div className="color-picker-right">
+                            <span className="color-hex-code">{currentWidgetGeom.bgColor || activeThemeResolved.panelColor}</span>
+                            <input
+                              type="color"
+                              value={currentWidgetGeom.bgColor || activeThemeResolved.panelColor}
+                              onChange={(e) => updateWidgetGeometry('newKillLeader', { bgColor: e.target.value })}
+                              className="color-native-input"
+                            />
+                          </div>
+                        </label>
+                        <label className="color-picker-row">
+                          <span>Text Color</span>
+                          <div className="color-picker-right">
+                            <span className="color-hex-code">{currentWidgetGeom.textColor || activeThemeResolved.textColor}</span>
+                            <input
+                              type="color"
+                              value={currentWidgetGeom.textColor || activeThemeResolved.textColor}
+                              onChange={(e) => updateWidgetGeometry('newKillLeader', { textColor: e.target.value })}
+                              className="color-native-input"
+                            />
+                          </div>
+                        </label>
+                        <label className="color-picker-row">
+                          <span>Accent Color</span>
+                          <div className="color-picker-right">
+                            <span className="color-hex-code">{currentWidgetGeom.accentColor || activeThemeResolved.accentColor}</span>
+                            <input
+                              type="color"
+                              value={currentWidgetGeom.accentColor || activeThemeResolved.accentColor}
+                              onChange={(e) => updateWidgetGeometry('newKillLeader', { accentColor: e.target.value })}
+                              className="color-native-input"
+                            />
+                          </div>
+                        </label>
+                      </div>
+                    </details>
 
                     <label className="coord-field" style={{ marginBottom: '10px' }}>
                       <span>Example Team Logo</span>
@@ -2722,56 +2905,59 @@ const TemplateBuilder = () => {
                       </label>
                     </div>
 
-                    <div className="color-pickers-list">
-                      <label className="color-picker-row">
-                        <span>Background Color</span>
-                        <div className="color-picker-right">
-                          <span className="color-hex-code">{currentWidgetGeom.bgColor || '#090b12'}</span>
-                          <input
-                            type="color"
-                            value={currentWidgetGeom.bgColor || '#090b12'}
-                            onChange={(e) => updateWidgetGeometry('mapIntro', { bgColor: e.target.value })}
-                            className="color-native-input"
-                          />
-                        </div>
-                      </label>
-                      <label className="color-picker-row">
-                        <span>Accent Color</span>
-                        <div className="color-picker-right">
-                          <span className="color-hex-code">{currentWidgetGeom.accentColor || '#facc15'}</span>
-                          <input
-                            type="color"
-                            value={currentWidgetGeom.accentColor || '#facc15'}
-                            onChange={(e) => updateWidgetGeometry('mapIntro', { accentColor: e.target.value })}
-                            className="color-native-input"
-                          />
-                        </div>
-                      </label>
-                      <label className="color-picker-row">
-                        <span>Map Name Color</span>
-                        <div className="color-picker-right">
-                          <span className="color-hex-code">{currentWidgetGeom.mapNameColor || '#ffffff'}</span>
-                          <input
-                            type="color"
-                            value={currentWidgetGeom.mapNameColor || '#ffffff'}
-                            onChange={(e) => updateWidgetGeometry('mapIntro', { mapNameColor: e.target.value })}
-                            className="color-native-input"
-                          />
-                        </div>
-                      </label>
-                      <label className="color-picker-row">
-                        <span>Match Label Color</span>
-                        <div className="color-picker-right">
-                          <span className="color-hex-code">{currentWidgetGeom.matchNumberColor || '#facc15'}</span>
-                          <input
-                            type="color"
-                            value={currentWidgetGeom.matchNumberColor || '#facc15'}
-                            onChange={(e) => updateWidgetGeometry('mapIntro', { matchNumberColor: e.target.value })}
-                            className="color-native-input"
-                          />
-                        </div>
-                      </label>
-                    </div>
+                    <details className="tb-advanced-details">
+                      <summary>Advanced Colors (Optional Override)</summary>
+                      <div className="color-pickers-list">
+                        <label className="color-picker-row">
+                          <span>Background Color</span>
+                          <div className="color-picker-right">
+                            <span className="color-hex-code">{currentWidgetGeom.bgColor || activeThemeResolved.bgColor}</span>
+                            <input
+                              type="color"
+                              value={currentWidgetGeom.bgColor || activeThemeResolved.bgColor}
+                              onChange={(e) => updateWidgetGeometry('mapIntro', { bgColor: e.target.value })}
+                              className="color-native-input"
+                            />
+                          </div>
+                        </label>
+                        <label className="color-picker-row">
+                          <span>Accent Color</span>
+                          <div className="color-picker-right">
+                            <span className="color-hex-code">{currentWidgetGeom.accentColor || activeThemeResolved.accentColor}</span>
+                            <input
+                              type="color"
+                              value={currentWidgetGeom.accentColor || activeThemeResolved.accentColor}
+                              onChange={(e) => updateWidgetGeometry('mapIntro', { accentColor: e.target.value })}
+                              className="color-native-input"
+                            />
+                          </div>
+                        </label>
+                        <label className="color-picker-row">
+                          <span>Map Name Color</span>
+                          <div className="color-picker-right">
+                            <span className="color-hex-code">{currentWidgetGeom.mapNameColor || activeThemeResolved.textColor}</span>
+                            <input
+                              type="color"
+                              value={currentWidgetGeom.mapNameColor || activeThemeResolved.textColor}
+                              onChange={(e) => updateWidgetGeometry('mapIntro', { mapNameColor: e.target.value })}
+                              className="color-native-input"
+                            />
+                          </div>
+                        </label>
+                        <label className="color-picker-row">
+                          <span>Match Label Color</span>
+                          <div className="color-picker-right">
+                            <span className="color-hex-code">{currentWidgetGeom.matchNumberColor || activeThemeResolved.accentColor}</span>
+                            <input
+                              type="color"
+                              value={currentWidgetGeom.matchNumberColor || activeThemeResolved.accentColor}
+                              onChange={(e) => updateWidgetGeometry('mapIntro', { matchNumberColor: e.target.value })}
+                              className="color-native-input"
+                            />
+                          </div>
+                        </label>
+                      </div>
+                    </details>
 
                     <label className="coord-field" style={{ marginBottom: '10px' }}>
                       <span>Preview Map (Centralized Catalog)</span>
@@ -2854,15 +3040,15 @@ const TemplateBuilder = () => {
 
                     <div className="slider-card">
                       <div className="slider-card-head">
-                        <span>Card Width</span>
-                        <span className="mono-val">{currentWidgetGeom.width ?? 920}px</span>
+                        <span>Podium Width</span>
+                        <span className="mono-val">{currentWidgetGeom.width ?? 1440}px</span>
                       </div>
                       <input
                         type="range"
-                        min="480"
-                        max="1560"
+                        min="820"
+                        max="1760"
                         step="20"
-                        value={currentWidgetGeom.width ?? 920}
+                        value={currentWidgetGeom.width ?? 1440}
                         onChange={(e) => updateWidgetGeometry('winnerStats', { width: Number(e.target.value) })}
                         className="studio-range"
                       />
@@ -2873,12 +3059,12 @@ const TemplateBuilder = () => {
                         <span>Photo Width (px)</span>
                         <input
                           type="number"
-                          min="240"
-                          max="1200"
-                          value={currentWidgetGeom.photoWidth ?? 760}
+                          min="200"
+                          max="620"
+                          value={currentWidgetGeom.photoWidth ?? 360}
                           onChange={(e) =>
                             updateWidgetGeometry('winnerStats', {
-                              photoWidth: Math.max(240, Math.min(1200, Number(e.target.value) || 760)),
+                              photoWidth: Math.max(200, Math.min(620, Number(e.target.value) || 360)),
                             })
                           }
                           className="coord-input"
@@ -2888,12 +3074,12 @@ const TemplateBuilder = () => {
                         <span>Photo Height (px)</span>
                         <input
                           type="number"
-                          min="140"
-                          max="620"
-                          value={currentWidgetGeom.photoHeight ?? 340}
+                          min="120"
+                          max="360"
+                          value={currentWidgetGeom.photoHeight ?? 220}
                           onChange={(e) =>
                             updateWidgetGeometry('winnerStats', {
-                              photoHeight: Math.max(140, Math.min(620, Number(e.target.value) || 340)),
+                              photoHeight: Math.max(120, Math.min(360, Number(e.target.value) || 220)),
                             })
                           }
                           className="coord-input"
@@ -2907,11 +3093,11 @@ const TemplateBuilder = () => {
                         <input
                           type="number"
                           min="36"
-                          max="160"
-                          value={currentWidgetGeom.logoSize ?? 76}
+                          max="120"
+                          value={currentWidgetGeom.logoSize ?? 64}
                           onChange={(e) =>
                             updateWidgetGeometry('winnerStats', {
-                              logoSize: Math.max(36, Math.min(160, Number(e.target.value) || 76)),
+                              logoSize: Math.max(36, Math.min(120, Number(e.target.value) || 64)),
                             })
                           }
                           className="coord-input"
@@ -2921,12 +3107,12 @@ const TemplateBuilder = () => {
                         <span>Team Name Size</span>
                         <input
                           type="number"
-                          min="22"
-                          max="82"
-                          value={currentWidgetGeom.teamNameFontSize ?? 44}
+                          min="18"
+                          max="54"
+                          value={currentWidgetGeom.teamNameFontSize ?? 32}
                           onChange={(e) =>
                             updateWidgetGeometry('winnerStats', {
-                              teamNameFontSize: Math.max(22, Math.min(82, Number(e.target.value) || 44)),
+                              teamNameFontSize: Math.max(18, Math.min(54, Number(e.target.value) || 32)),
                             })
                           }
                           className="coord-input"
@@ -2939,12 +3125,12 @@ const TemplateBuilder = () => {
                         <span>Kill Font Size</span>
                         <input
                           type="number"
-                          min="28"
-                          max="110"
-                          value={currentWidgetGeom.killFontSize ?? 64}
+                          min="24"
+                          max="72"
+                          value={currentWidgetGeom.killFontSize ?? 44}
                           onChange={(e) =>
                             updateWidgetGeometry('winnerStats', {
-                              killFontSize: Math.max(28, Math.min(110, Number(e.target.value) || 64)),
+                              killFontSize: Math.max(24, Math.min(72, Number(e.target.value) || 44)),
                             })
                           }
                           className="coord-input"
@@ -2954,13 +3140,13 @@ const TemplateBuilder = () => {
                         <span>Duration (ms)</span>
                         <input
                           type="number"
-                          min="2000"
-                          max="10000"
+                          min="5500"
+                          max="12000"
                           step="250"
-                          value={currentWidgetGeom.durationMs ?? 5000}
+                          value={currentWidgetGeom.durationMs ?? 6000}
                           onChange={(e) =>
                             updateWidgetGeometry('winnerStats', {
-                              durationMs: Math.max(2000, Math.min(10000, Number(e.target.value) || 5000)),
+                              durationMs: Math.max(5500, Math.min(12000, Number(e.target.value) || 6000)),
                             })
                           }
                           className="coord-input"
@@ -2968,44 +3154,47 @@ const TemplateBuilder = () => {
                       </label>
                     </div>
 
-                    <div className="color-pickers-list">
-                      <label className="color-picker-row">
-                        <span>Background Color</span>
-                        <div className="color-picker-right">
-                          <span className="color-hex-code">{currentWidgetGeom.bgColor || '#090b12'}</span>
-                          <input
-                            type="color"
-                            value={currentWidgetGeom.bgColor || '#090b12'}
-                            onChange={(e) => updateWidgetGeometry('winnerStats', { bgColor: e.target.value })}
-                            className="color-native-input"
-                          />
-                        </div>
-                      </label>
-                      <label className="color-picker-row">
-                        <span>Accent Color</span>
-                        <div className="color-picker-right">
-                          <span className="color-hex-code">{currentWidgetGeom.accentColor || '#facc15'}</span>
-                          <input
-                            type="color"
-                            value={currentWidgetGeom.accentColor || '#facc15'}
-                            onChange={(e) => updateWidgetGeometry('winnerStats', { accentColor: e.target.value })}
-                            className="color-native-input"
-                          />
-                        </div>
-                      </label>
-                      <label className="color-picker-row">
-                        <span>Team Name Color</span>
-                        <div className="color-picker-right">
-                          <span className="color-hex-code">{currentWidgetGeom.teamNameColor || '#ffffff'}</span>
-                          <input
-                            type="color"
-                            value={currentWidgetGeom.teamNameColor || '#ffffff'}
-                            onChange={(e) => updateWidgetGeometry('winnerStats', { teamNameColor: e.target.value })}
-                            className="color-native-input"
-                          />
-                        </div>
-                      </label>
-                    </div>
+                    <details className="tb-advanced-details">
+                      <summary>Advanced Colors (Optional Override)</summary>
+                      <div className="color-pickers-list">
+                        <label className="color-picker-row">
+                          <span>Background Color</span>
+                          <div className="color-picker-right">
+                            <span className="color-hex-code">{currentWidgetGeom.bgColor || activeThemeResolved.bgColor}</span>
+                            <input
+                              type="color"
+                              value={currentWidgetGeom.bgColor || activeThemeResolved.bgColor}
+                              onChange={(e) => updateWidgetGeometry('winnerStats', { bgColor: e.target.value })}
+                              className="color-native-input"
+                            />
+                          </div>
+                        </label>
+                        <label className="color-picker-row">
+                          <span>Accent Color</span>
+                          <div className="color-picker-right">
+                            <span className="color-hex-code">{currentWidgetGeom.accentColor || activeThemeResolved.accentColor}</span>
+                            <input
+                              type="color"
+                              value={currentWidgetGeom.accentColor || activeThemeResolved.accentColor}
+                              onChange={(e) => updateWidgetGeometry('winnerStats', { accentColor: e.target.value })}
+                              className="color-native-input"
+                            />
+                          </div>
+                        </label>
+                        <label className="color-picker-row">
+                          <span>Team Name Color</span>
+                          <div className="color-picker-right">
+                            <span className="color-hex-code">{currentWidgetGeom.teamNameColor || activeThemeResolved.textColor}</span>
+                            <input
+                              type="color"
+                              value={currentWidgetGeom.teamNameColor || activeThemeResolved.textColor}
+                              onChange={(e) => updateWidgetGeometry('winnerStats', { teamNameColor: e.target.value })}
+                              className="color-native-input"
+                            />
+                          </div>
+                        </label>
+                      </div>
+                    </details>
 
                     <label className="coord-field" style={{ marginBottom: '10px' }}>
                       <span>Preview Winner Squad</span>
@@ -3042,12 +3231,10 @@ const TemplateBuilder = () => {
 
             {rightTab === 'theme' && (
               <>
-                <div className="inspector-section-title">Pro Color Presets</div>
+                <div className="inspector-section-title">Unified Broadcast Themes</div>
                 <div className="pro-themes-grid">
                   {PRO_THEMES.map((theme) => {
-                    const isSelected =
-                      themeColors.accentColor === theme.accentColor &&
-                      themeColors.rowBgColor === theme.rowBgColor;
+                    const isSelected = activeThemeResolved.themeId === theme.id;
                     return (
                       <button
                         key={theme.id}
@@ -3056,9 +3243,9 @@ const TemplateBuilder = () => {
                         className={`pro-theme-card ${isSelected ? 'is-active' : ''}`}
                       >
                         <div className="theme-swatches-preview">
-                          <span style={{ background: theme.rowBgColor }} />
+                          <span style={{ background: theme.primaryColor }} />
                           <span style={{ background: theme.accentColor }} />
-                          <span style={{ background: theme.aliveBarColor }} />
+                          <span style={{ background: theme.panelColor }} />
                         </div>
                         <span className="pro-theme-name">{theme.name}</span>
                       </button>
@@ -3066,21 +3253,21 @@ const TemplateBuilder = () => {
                   })}
                 </div>
 
-                <div className="inspector-section-title">Custom Colors</div>
+                <div className="inspector-section-title">Global Custom Theme Palette</div>
                 <div className="color-pickers-list">
                   {[
-                    { key: 'accentColor', label: 'Header & Accent' },
-                    { key: 'rowBgColor', label: 'Row Background' },
-                    { key: 'textColor', label: 'Text & Numbers' },
-                    { key: 'aliveBarColor', label: 'Alive Status Bars' },
+                    { key: 'primaryColor', label: 'Primary Color', val: activeThemeResolved.primaryColor },
+                    { key: 'accentColor', label: 'Accent Color', val: activeThemeResolved.accentColor },
+                    { key: 'bgColor', label: 'Background Color', val: activeThemeResolved.bgColor },
+                    { key: 'textColor', label: 'Text Color', val: activeThemeResolved.textColor },
                   ].map((item) => (
                     <label key={item.key} className="color-picker-row">
                       <span>{item.label}</span>
                       <div className="color-picker-right">
-                        <span className="color-hex-code">{themeColors[item.key]}</span>
+                        <span className="color-hex-code">{item.val}</span>
                         <input
                           type="color"
-                          value={themeColors[item.key]}
+                          value={item.val}
                           onChange={(e) => updateThemeColor(item.key, e.target.value)}
                           className="color-native-input"
                         />
@@ -3089,21 +3276,23 @@ const TemplateBuilder = () => {
                   ))}
                 </div>
 
-                <div className="slider-card">
-                  <div className="slider-card-head">
-                    <span>Background Opacity</span>
-                    <span className="mono-val">{Math.round(formData.bg_opacity * 100)}%</span>
+                <details className="tb-advanced-details" style={{ marginTop: 10 }}>
+                  <summary>Advanced Theme Styling</summary>
+                  <div className="color-pickers-list" style={{ marginTop: 8 }}>
+                    <label className="color-picker-row">
+                      <span>Alive Status Bars</span>
+                      <div className="color-picker-right">
+                        <span className="color-hex-code">{activeThemeResolved.aliveBarColor}</span>
+                        <input
+                          type="color"
+                          value={activeThemeResolved.aliveBarColor}
+                          onChange={(e) => updateThemeColor('aliveBarColor', e.target.value)}
+                          className="color-native-input"
+                        />
+                      </div>
+                    </label>
                   </div>
-                  <input
-                    type="range"
-                    min="0.4"
-                    max="1"
-                    step="0.02"
-                    value={formData.bg_opacity}
-                    onChange={(e) => setFormData((p) => ({ ...p, bg_opacity: Number(e.target.value) }))}
-                    className="studio-range"
-                  />
-                </div>
+                </details>
 
                 <div className="inspector-section-title">Leaderboard Columns</div>
                 <div className="column-pills-grid">

@@ -1,6 +1,7 @@
 import express from 'express';
 import { queryOne } from '../db.js';
 import { computeOverallStandings, getMatchesBreakdown } from '../utils/scoring.js';
+import { resolveServerThemeColors } from '../utils/broadcastTheme.js';
 
 const router = express.Router();
 
@@ -37,18 +38,21 @@ router.get('/standings/:streamKey', async (req, res) => {
       layoutGeom = {};
     }
 
-    const themeColors = {
-      accentColor: layoutGeom?.themeColors?.accentColor || tournament.accent_color || '#ffd000',
-      rowBgColor: layoutGeom?.themeColors?.rowBgColor || '#24145c',
-      textColor: layoutGeom?.themeColors?.textColor || '#ffffff',
-      aliveBarColor: layoutGeom?.themeColors?.aliveBarColor || layoutGeom?.themeColors?.accentColor || '#ffd000',
-    };
+    const themeColors = resolveServerThemeColors(layoutGeom, tournament.accent_color);
 
     res.json({
       tournament: {
         id: tournament.id,
         tournament_name: tournament.tournament_name,
         game_name: tournament.game_name,
+        kill_point_value: Number.isFinite(Number(tournament.kill_point_value)) ? Number(tournament.kill_point_value) : 1,
+        placement_points: (() => {
+          try {
+            return JSON.parse(tournament.placement_points_json || '[]');
+          } catch {
+            return [];
+          }
+        })(),
         current_match_number: tournament.current_match_number || 1,
         current_map_name: tournament.current_map_name || 'Erangel',
         status: tournament.status,

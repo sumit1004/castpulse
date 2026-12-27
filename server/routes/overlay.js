@@ -3,10 +3,12 @@ import { queryOne, query } from '../db.js';
 import {
   computeTournamentStandings,
   computeOverallStandings,
+  getMatchesBreakdown,
   resolveTournamentAnimationSettings,
 } from '../utils/scoring.js';
 import { computeWinPrediction } from '../utils/winPredictor.js';
 import { resolveMapEntry } from '../utils/mapCatalog.js';
+import { resolveServerThemeColors } from '../utils/broadcastTheme.js';
 
 const router = express.Router();
 
@@ -40,6 +42,7 @@ router.get('/:streamKey', async (req, res) => {
     );
     const teamsWithPoints = await computeTournamentStandings(tournament, rawTeams);
     const overallStandings = await computeOverallStandings(tournament);
+    const matchesBreakdown = await getMatchesBreakdown(tournament.id);
     const prediction = await computeWinPrediction(tournament, teamsWithPoints);
     const championTeam = tournament.champion_team_id
       ? overallStandings.find((t) => Number(t.team_id) === Number(tournament.champion_team_id)) || null
@@ -48,6 +51,7 @@ router.get('/:streamKey', async (req, res) => {
     const parsedLayoutGeom = tournament.layout_geometry_json ? JSON.parse(tournament.layout_geometry_json) : null;
     const resolvedAnims = resolveTournamentAnimationSettings(tournament, parsedLayoutGeom);
     const resolvedMap = resolveMapEntry(tournament.game_name, tournament.current_map_name);
+    const themeColors = resolveServerThemeColors(parsedLayoutGeom, tournament.accent_color);
 
     res.json({
       tournament: {
@@ -109,6 +113,8 @@ router.get('/:streamKey', async (req, res) => {
       },
       teams: teamsWithPoints,
       overallStandings,
+      matchesBreakdown,
+      themeColors,
       prediction,
     });
   } catch (error) {

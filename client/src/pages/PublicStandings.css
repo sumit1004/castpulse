@@ -13,13 +13,13 @@
 
 .pub-standings-page {
   min-height: 100vh;
-  background: radial-gradient(circle at 50% 0%, rgba(59, 130, 246, 0.1), #09090b 60%);
-  color: var(--pub-text, #ffffff);
+  background: var(--bt-bg, #09090b);
+  color: var(--bt-text, var(--pub-text, #ffffff));
   padding: 28px 16px 64px;
 }
 
 .pub-container {
-  max-width: 1040px;
+  max-width: 1080px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -33,10 +33,10 @@
   flex-wrap: wrap;
   gap: 16px;
   padding: 20px 24px;
-  border-radius: 12px;
-  background: #111114;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-left: 4px solid var(--pub-accent, #ffd000);
+  border-radius: 6px;
+  background: var(--bt-panel, #111114);
+  border: 1px solid var(--bt-border, #343a4b);
+  border-left: 5px solid var(--bt-accent, #ffd000);
 }
 
 .pub-brand {
@@ -137,9 +137,9 @@
   flex-wrap: wrap;
   gap: 14px;
   padding: 16px 22px;
-  border-radius: 12px;
-  background: linear-gradient(90deg, rgba(245, 158, 11, 0.18) 0%, #111114 70%);
-  border: 1px solid rgba(245, 158, 11, 0.55);
+  border-radius: 6px;
+  background: var(--bt-primary, #24145c);
+  border: 2px solid var(--bt-accent, #ffd000);
 }
 
 .pub-champion-left {
@@ -214,17 +214,15 @@
   justify-content: space-between;
   gap: 12px;
   padding: 18px 16px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #161822 0%, #0d0f15 100%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+  border-radius: 6px;
+  background: var(--bt-panel, #161822);
+  border: 1px solid var(--bt-border, #343a4b);
   transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease;
 }
 
 .pub-podium-card.is-rank-1 {
-  border-color: var(--pub-accent, #ffd000);
-  background: linear-gradient(135deg, rgba(255, 208, 0, 0.12) 0%, #151824 52%, #0c0e14 100%);
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.48), 0 0 22px rgba(255, 208, 0, 0.14);
+  border: 2px solid var(--bt-accent, #ffd000);
+  background: var(--bt-primary, #24145c);
   transform: translateY(-4px);
 }
 

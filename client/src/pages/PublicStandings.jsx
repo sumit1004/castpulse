@@ -4,6 +4,7 @@ import { publicApi } from '../api/client';
 import { resolveAssetUrl } from '../components/OverlayRenderer';
 import BrandLogo from '../components/BrandLogo';
 import CrownIcon from '../components/CrownIcon';
+import { resolveBroadcastTheme, buildThemeCssVars } from '../utils/broadcastTheme';
 import './PublicStandings.css';
 
 const PublicStandings = () => {
@@ -44,9 +45,8 @@ const PublicStandings = () => {
   }
 
   const { tournament, organization, themeColors, overallStandings, matchesBreakdown } = data;
-  const accent = themeColors?.accentColor || '#ffd000';
-  const rowBg = themeColors?.rowBgColor || '#24145c';
-  const textColor = themeColors?.textColor || '#ffffff';
+  const theme = resolveBroadcastTheme({ accent_color: themeColors?.accentColor }, themeColors);
+  const themeVars = buildThemeCssVars(theme);
   const winLabel = tournament.game_name === 'Free Fire' ? 'BOOYAH' : 'WWCD';
   const championRushEnabled = Boolean(tournament.champion_rush_enabled);
 
@@ -77,11 +77,7 @@ const PublicStandings = () => {
   return (
     <div
       className="pub-standings-page"
-      style={{
-        '--pub-accent': accent,
-        '--pub-row-bg': rowBg,
-        '--pub-text': textColor,
-      }}
+      style={themeVars}
     >
       <div className="pub-container">
         {/* Organization & Tournament Header */}

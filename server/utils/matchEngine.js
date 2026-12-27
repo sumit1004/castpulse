@@ -4,6 +4,7 @@ import {
   getPlacementPointsArray,
   evaluateChampionRushQualifications,
   computeTeamCumulativeWithMatch,
+  buildCurrentMatchTop3,
 } from './scoring.js';
 import { resolveTeamTag } from './teamTag.js';
 import { stampMatchWinnerSnapshots } from './winPredictor.js';
@@ -218,6 +219,12 @@ export async function concludeMatchWithWinnerTx(tx, lockedTournament, winnerTeam
     );
   }
 
+  const finalTeamsForTop3 = await tx.query(
+    'SELECT * FROM match_teams WHERE tournament_id = ? ORDER BY placement_rank ASC, slot_number ASC',
+    [lockedTournament.id]
+  );
+  const top3Teams = buildCurrentMatchTop3(lockedTournament, finalTeamsForTop3);
+
   return {
     ...refreshedWinner,
     team_tag: resolveTeamTag(refreshedWinner.team_name, refreshedWinner.team_tag, refreshedWinner.slot_number),
@@ -235,6 +242,7 @@ export async function concludeMatchWithWinnerTx(tx, lockedTournament, winnerTeam
     tournamentName: lockedTournament.tournament_name,
     gameName: lockedTournament.game_name,
     isTournamentChampion: wasQualifiedBeforeCurrentMatch,
+    top3Teams,
     eventId: crypto.randomUUID(),
   };
 }

@@ -253,7 +253,7 @@ function scheduleRoomMatchEndingState(io, streamKey, tournament, winnerPayload, 
     : 0;
   const rawStatsDur = Number(geom?.winnerStats?.durationMs);
   const winnerStatsDurMs = winnerStatsEnabled
-    ? Math.max(2000, Math.min(10000, Number.isFinite(rawStatsDur) ? rawStatsDur : 5000))
+    ? Math.max(5500, Math.min(12000, Number.isFinite(rawStatsDur) ? rawStatsDur : 6000))
     : 0;
 
   const totalMs = elimWindowMs + victoryDurMs + winnerStatsDurMs;

@@ -992,6 +992,57 @@
   color: #4ade80;
 }
 
+.tb-fullscreen-preview-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tb-fs-preview-btn {
+  padding: 4px 10px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.tb-fs-preview-btn:hover {
+  border-color: rgba(250, 204, 21, 0.45);
+  color: #ffffff;
+}
+
+.tb-fs-preview-btn.is-active {
+  background: #facc15;
+  border-color: #facc15;
+  color: #090b12;
+}
+
+.tb-advanced-details {
+  margin: 10px 0;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.tb-advanced-details summary {
+  cursor: pointer;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #94a3b8;
+  user-select: none;
+}
+
+.tb-advanced-details[open] summary {
+  margin-bottom: 8px;
+  color: #e2e8f0;
+}
+
 @media (max-width: 1180px) {
   .template-studio-workspace {
     height: auto;

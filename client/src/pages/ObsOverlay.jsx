@@ -32,6 +32,7 @@ const ObsOverlay = () => {
   const [stageLabel, setStageLabel] = useState('GRAND FINALS');
   const [showOverallBoard, setShowOverallBoard] = useState(false);
   const [overallStandings, setOverallStandings] = useState([]);
+  const [matchesBreakdown, setMatchesBreakdown] = useState([]);
   const [prediction, setPrediction] = useState(null);
   const [victoryAnimationEnabled, setVictoryAnimationEnabled] = useState(true);
   const [killLeaderEnabled, setKillLeaderEnabled] = useState(true);
@@ -125,6 +126,9 @@ const ObsOverlay = () => {
         setTeams(extractedTeams);
         if (data.overallStandings) {
           setOverallStandings(data.overallStandings);
+        }
+        if (data.matchesBreakdown) {
+          setMatchesBreakdown(data.matchesBreakdown);
         }
         if (data.prediction) {
           setPrediction(data.prediction);
@@ -452,6 +456,7 @@ const ObsOverlay = () => {
         template={template}
         organization={organization}
         standings={overallStandings}
+        matchesBreakdown={matchesBreakdown}
         teams={teams}
         visible={showOverallBoard}
         isLiveObs={effectiveTransparent}

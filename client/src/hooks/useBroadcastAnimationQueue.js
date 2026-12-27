@@ -18,7 +18,7 @@ export const PRESENTATION_STATES = {
 const DEFAULT_ELIMINATION_DURATION_MS = 4000;
 const DEFAULT_KILL_LEADER_DURATION_MS = 2500;
 const DEFAULT_MAP_INTRO_DURATION_MS = 4500;
-const DEFAULT_WINNER_STATS_DURATION_MS = 5000;
+const DEFAULT_WINNER_STATS_DURATION_MS = 6000;
 export const FINAL_ELIMINATION_DURATION_MS = 1000;
 const MATCH_VICTORY_DURATION_MS = 4400;
 const CHAMPION_RUSH_VICTORY_DURATION_MS = 5600;
@@ -90,8 +90,8 @@ export function useBroadcastAnimationQueue(
     Math.min(10000, Number(mapIntroDurationMs) || DEFAULT_MAP_INTRO_DURATION_MS)
   );
   const safeWinnerStatsDuration = Math.max(
-    2000,
-    Math.min(10000, Number(winnerStatsDurationMs) || DEFAULT_WINNER_STATS_DURATION_MS)
+    5500,
+    Math.min(12000, Number(winnerStatsDurationMs) || DEFAULT_WINNER_STATS_DURATION_MS)
   );
 
   const [presentationState, setPresentationState] = useState(PRESENTATION_STATES.READY);
@@ -597,12 +597,18 @@ export function useBroadcastAnimationQueue(
       setActiveMapIntro(null);
       setMapIntroRemainingOverrideMs(null);
 
-      // Preload winning team assets smoothly during final elim/victory
+      // Preload winning team & Top 3 team assets smoothly during final elim/victory
       if (winnerPayload.team_image_url) {
         preloadImageWithTimeout(resolveAssetUrl(winnerPayload.team_image_url), 260);
       }
       if (winnerPayload.team_logo_url) {
         preloadImageWithTimeout(resolveAssetUrl(winnerPayload.team_logo_url), 240);
+      }
+      if (Array.isArray(winnerPayload.top3Teams)) {
+        for (const pTeam of winnerPayload.top3Teams) {
+          if (pTeam?.team_image_url) preloadImageWithTimeout(resolveAssetUrl(pTeam.team_image_url), 260);
+          if (pTeam?.team_logo_url) preloadImageWithTimeout(resolveAssetUrl(pTeam.team_logo_url), 240);
+        }
       }
 
       if (

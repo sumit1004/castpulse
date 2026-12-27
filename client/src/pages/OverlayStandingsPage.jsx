@@ -11,6 +11,7 @@ const OverlayStandingsPage = () => {
   const [template, setTemplate] = useState(null);
   const [organization, setOrganization] = useState(null);
   const [standings, setStandings] = useState([]);
+  const [matchesBreakdown, setMatchesBreakdown] = useState([]);
 
   useEffect(() => {
     if (!streamKey) return;
@@ -20,6 +21,7 @@ const OverlayStandingsPage = () => {
         if (res.data?.template) setTemplate(res.data.template);
         if (res.data?.organization) setOrganization(res.data.organization);
         if (res.data?.overallStandings) setStandings(res.data.overallStandings);
+        if (res.data?.matchesBreakdown) setMatchesBreakdown(res.data.matchesBreakdown);
       });
     };
 
@@ -54,6 +56,7 @@ const OverlayStandingsPage = () => {
       template={template}
       organization={organization}
       standings={standings}
+      matchesBreakdown={matchesBreakdown}
       visible={true}
       isLiveObs={true}
     />

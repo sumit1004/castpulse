@@ -314,6 +314,10 @@ export async function getMatchesBreakdown(tournamentId) {
         team_tag: resolvedTag,
         team_logo_url: r.team_logo_url,
         team_image_url: r.team_image_url || null,
+        kills: Number(r.kills) || 0,
+        placement_points: Number(r.placement_points) || 0,
+        kill_points: Number(r.kill_points) || 0,
+        total_match_points: Number(r.total_match_points) || 0,
       };
     }
     byMatch[mNum].teams.push({
@@ -456,4 +460,46 @@ export async function computeTeamCumulativeWithMatch(tournament, team, placement
     currentMatchTotal: killPts + placePts,
     cumulativeTotal: prevPts + killPts + placePts,
   };
+}
+
+/**
+ * Selects up to Top 3 placed teams strictly from the finalized current match
+ * (1st, 2nd, 3rd placement_rank). Never fabricates missing teams and never
+ * sorts by cumulative tournament rankings.
+ */
+export function buildCurrentMatchTop3(tournament, teamRows = []) {
+  if (!Array.isArray(teamRows) || teamRows.length === 0) return [];
+  const placementArr = getPlacementPointsArray(tournament);
+  const killPointValue = getKillPointValue(tournament);
+
+  const ranked = teamRows
+    .filter((t) => Number(t.placement_rank) >= 1)
+    .sort((a, b) => Number(a.placement_rank) - Number(b.placement_rank))
+    .slice(0, 3);
+
+  return ranked.map((t) => {
+    const placementRank = Number(t.placement_rank);
+    const matchKills = Number(t.kills) || 0;
+    const matchPlacementPoints =
+      placementRank >= 1 && placementRank <= placementArr.length
+        ? Number(placementArr[placementRank - 1]) || 0
+        : 0;
+    const matchKillPoints = matchKills * killPointValue;
+    const matchTotalPoints = matchPlacementPoints + matchKillPoints;
+
+    return {
+      team_id: Number(t.id || t.team_id),
+      slot_number: Number(t.slot_number) || 0,
+      team_name: t.team_name,
+      team_tag: resolveTeamTag(t.team_name, t.team_tag, t.slot_number),
+      team_logo_url: t.team_logo_url || null,
+      team_image_url: t.team_image_url || null,
+      placement_rank: placementRank,
+      matchKills,
+      kill_point_value: killPointValue,
+      matchKillPoints,
+      matchPlacementPoints,
+      matchTotalPoints,
+    };
+  });
 }

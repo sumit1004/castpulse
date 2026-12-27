@@ -13,6 +13,7 @@ import {
 } from '../middleware/upload.js';
 import { parseBool, toPositiveInt, sanitizeAssetUrl, sanitizeHexColor } from '../utils/security.js';
 import { logger } from '../utils/logger.js';
+import { PRO_BROADCAST_THEMES } from '../utils/broadcastTheme.js';
 
 const router = express.Router();
 
@@ -23,8 +24,21 @@ const VALID_TOP4_POS = new Set(['bottom-right', 'top-left', 'top-center', 'hidde
 const VALID_SPONSOR_POS = new Set(['top-left', 'top-right', 'bottom-center', 'hidden']);
 const VALID_ORG_POS = new Set(['top-left', 'top-right', 'bottom-right', 'hidden']);
 
+const DEFAULT_THEME = PRO_BROADCAST_THEMES[0];
+
 const DEFAULT_LAYOUT_GEOMETRY = {
   autoTop4Mode: true,
+  themeColors: {
+    themeId: DEFAULT_THEME.id,
+    primaryColor: DEFAULT_THEME.primaryColor,
+    secondaryColor: DEFAULT_THEME.secondaryColor,
+    accentColor: DEFAULT_THEME.accentColor,
+    bgColor: DEFAULT_THEME.bgColor,
+    panelColor: DEFAULT_THEME.panelColor,
+    rowBgColor: DEFAULT_THEME.primaryColor,
+    textColor: DEFAULT_THEME.textColor,
+    aliveBarColor: DEFAULT_THEME.aliveBarColor,
+  },
   leaderboard: {
     visible: true,
     x: 1892,
@@ -73,7 +87,7 @@ const DEFAULT_LAYOUT_GEOMETRY = {
     scale: 1.0,
     showWinPercentage: true,
     pctFontSize: 16,
-    pctColor: '#38bdf8',
+    pctColor: null,
     pctSpacing: 10,
   },
   tournamentPill: { visible: true, x: 28, y: 28, anchor: 'top-left', scale: 1.0 },
@@ -102,16 +116,16 @@ const DEFAULT_LAYOUT_GEOMETRY = {
     scale: 1.0,
     logoSize: 52,
     fontSize: 24,
-    textColor: '#ffffff',
-    bgColor: '#0e1018',
-    bgOpacity: 0.94,
-    accentColor: '#facc15',
+    textColor: null,
+    bgColor: null,
+    bgOpacity: 1,
+    accentColor: null,
     durationMs: 2500,
   },
   mapIntro: {
     enabled: true,
-    bgColor: '#090b12',
-    accentColor: '#facc15',
+    bgColor: null,
+    accentColor: null,
     durationMs: 4500,
     entranceStyle: 'cinematic-zoom',
     mapImageWidth: 880,
@@ -121,10 +135,10 @@ const DEFAULT_LAYOUT_GEOMETRY = {
     mapNameX: 960,
     mapNameY: 830,
     mapNameFontSize: 74,
-    mapNameColor: '#ffffff',
+    mapNameColor: null,
     showMatchNumber: true,
     matchNumberFontSize: 26,
-    matchNumberColor: '#facc15',
+    matchNumberColor: null,
     showGameName: true,
     showLogo: true,
   },
@@ -133,22 +147,22 @@ const DEFAULT_LAYOUT_GEOMETRY = {
     x: 960,
     y: 540,
     anchor: 'center',
-    width: 920,
+    width: 1440,
     scale: 1.0,
     showPhoto: true,
-    photoWidth: 760,
-    photoHeight: 340,
+    photoWidth: 360,
+    photoHeight: 220,
     showLogo: true,
-    logoSize: 76,
-    teamNameFontSize: 44,
-    teamNameColor: '#ffffff',
-    killFontSize: 64,
+    logoSize: 64,
+    teamNameFontSize: 32,
+    teamNameColor: null,
+    killFontSize: 44,
     showPlacement: true,
     showPlacementPoints: true,
     showMatchPoints: true,
-    bgColor: '#090b12',
-    accentColor: '#facc15',
-    durationMs: 5000,
+    bgColor: null,
+    accentColor: null,
+    durationMs: 6000,
   },
 };
 
@@ -192,6 +206,10 @@ const mergeLayoutGeometry = (parsed) => {
   return {
     ...DEFAULT_LAYOUT_GEOMETRY,
     ...src,
+    themeColors: {
+      ...DEFAULT_LAYOUT_GEOMETRY.themeColors,
+      ...(src.themeColors || {}),
+    },
     leaderboard: {
       ...DEFAULT_LAYOUT_GEOMETRY.leaderboard,
       ...rawLb,
