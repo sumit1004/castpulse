@@ -11,17 +11,44 @@ import {
   getTeamPlayerStatuses,
   buildSyncedPlayerPatch,
 } from '../utils/playerStatus';
-import { useBroadcastAnimationQueue } from '../hooks/useBroadcastAnimationQueue';
-import OverlayRenderer from '../components/OverlayRenderer';
+import {
+  useBroadcastAnimationQueue,
+  PRESENTATION_STATES,
+  isCinematicPresentationState,
+} from '../hooks/useBroadcastAnimationQueue';
+import { getMapsForGame, resolveMapEntry } from '../utils/mapCatalog';
+import OverlayRenderer, {
+  resolveMapIntroGeometry,
+  resolveWinnerStatsGeometry,
+} from '../components/OverlayRenderer';
 import OverallStandingsBoard from '../components/OverallStandingsBoard';
 import TournamentFormModal from '../components/TournamentFormModal';
 import CrownIcon from '../components/CrownIcon';
 import './ControlPanel.css';
 
-const GAME_MAPS = {
-  BGMI: ['Erangel', 'Miramar', 'Sanhok', 'Vikendi'],
-  'Free Fire': ['Bermuda', 'Purgatory', 'Kalahari', 'Alpine', 'Nexterra'],
-};
+function getPresentationStatusBadge(presentationState, hideAll) {
+  switch (presentationState) {
+    case PRESENTATION_STATES.MAP_INTRO_PLAYING:
+      return { label: 'Playing Map Intro', cls: 'is-cinematic' };
+    case PRESENTATION_STATES.WAITING_FOR_HUD:
+      return { label: 'Waiting for HUD', cls: 'is-hidden' };
+    case PRESENTATION_STATES.FINAL_ELIMINATION:
+    case PRESENTATION_STATES.BLACK_TRANSITION:
+    case PRESENTATION_STATES.VICTORY_PLAYING:
+    case PRESENTATION_STATES.CHAMPIONSHIP_PLAYING:
+      return { label: 'Playing Victory', cls: 'is-cinematic' };
+    case PRESENTATION_STATES.WINNER_STATS_PLAYING:
+      return { label: 'Playing Winner Stats', cls: 'is-cinematic' };
+    case PRESENTATION_STATES.CLEAN_SCREEN:
+    case PRESENTATION_STATES.MATCH_ENDED_HIDDEN:
+      return { label: 'Clean Screen', cls: 'is-hidden' };
+    case PRESENTATION_STATES.LIVE_HUD:
+      return hideAll ? { label: 'Clean Screen', cls: 'is-hidden' } : { label: 'Showing Live HUD', cls: 'is-live' };
+    case PRESENTATION_STATES.READY:
+    default:
+      return hideAll ? { label: 'Clean Screen', cls: 'is-hidden' } : { label: 'Ready', cls: 'is-live' };
+  }
+}
 
 const ControlPanel = () => {
   const { id } = useParams();
@@ -94,6 +121,9 @@ const ControlPanel = () => {
 
   const [victoryAnimationEnabled, setVictoryAnimationEnabled] = useState(true);
   const [killLeaderEnabled, setKillLeaderEnabled] = useState(true);
+  const [mapIntroEnabled, setMapIntroEnabled] = useState(false);
+  const [winnerStatsEnabled, setWinnerStatsEnabled] = useState(false);
+  const [teamElimAnimEnabled, setTeamElimAnimEnabled] = useState(true);
   const [predictionEnabled, setPredictionEnabled] = useState(true);
   const [livePrediction, setLivePrediction] = useState(null);
   const [widgetVisibility, setWidgetVisibility] = useState({
@@ -144,24 +174,39 @@ const ControlPanel = () => {
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [mobileTab, setMobileTab] = useState('teams'); // 'teams' | 'monitor'
 
+  const resolvedMapIntroGeom = resolveMapIntroGeometry(overlayTemplate?.layout_geometry);
+  const resolvedWinnerStatsGeom = resolveWinnerStatsGeometry(overlayTemplate?.layout_geometry);
+
   const {
+    presentationState,
+    activeMapIntro,
     activeElimination,
     activeKillLeader,
     activeVictory,
+    activeWinnerStats,
     showBlackBackdrop,
     hideOrdinaryHud,
+    enqueueMapIntro,
     enqueueElimination,
     enqueueKillLeader,
     cancelKillLeader,
     enqueueVictory,
-    syncMatchEndingFromServer,
+    syncPresentationFromServer,
+    applyServerPresentationState,
     clearAllAnimations,
   } = useBroadcastAnimationQueue(
     victoryAnimationEnabled,
     overlayTemplate?.layout_geometry?.eliminationBanner?.durationMs,
     killLeaderEnabled,
     overlayTemplate?.layout_geometry?.newKillLeader?.durationMs,
-    tournament?.current_match_number
+    tournament?.current_match_number,
+    {
+      mapIntroEnabled,
+      mapIntroDurationMs: resolvedMapIntroGeom.durationMs,
+      winnerStatsEnabled,
+      winnerStatsDurationMs: resolvedWinnerStatsGeom.durationMs,
+      teamElimAnimEnabled,
+    }
   );
 
   const {
@@ -174,6 +219,11 @@ const ControlPanel = () => {
     updateOverlayControls,
     toggleVictoryAnimation,
     toggleKillLeader,
+    toggleMapIntro,
+    toggleWinnerStats,
+    toggleTeamElimAnim,
+    startMatch,
+    showAllHud,
     toggleWinPrediction,
     sendPlayerLifecycleAction,
     syncTimer,
@@ -208,6 +258,15 @@ const ControlPanel = () => {
         }
         if (t.kill_leader_enabled !== undefined) {
           setKillLeaderEnabled(Boolean(t.kill_leader_enabled));
+        }
+        if (t.map_intro_enabled !== undefined) {
+          setMapIntroEnabled(Boolean(t.map_intro_enabled));
+        }
+        if (t.winner_stats_enabled !== undefined) {
+          setWinnerStatsEnabled(Boolean(t.winner_stats_enabled));
+        }
+        if (t.team_elim_anim_enabled !== undefined) {
+          setTeamElimAnimEnabled(Boolean(t.team_elim_anim_enabled));
         }
         if (t.prediction_enabled !== undefined) {
           setPredictionEnabled(Boolean(t.prediction_enabled));
@@ -338,6 +397,32 @@ const ControlPanel = () => {
       }
     };
 
+    const handleMapIntroStarted = (payload) => {
+      enqueueMapIntro(payload);
+    };
+
+    const handlePresentationStateUpdated = (pState) => {
+      applyServerPresentationState(pState);
+    };
+
+    const handleMapIntroToggled = (data) => {
+      if (data?.mapIntroEnabled !== undefined) {
+        setMapIntroEnabled(Boolean(data.mapIntroEnabled));
+      }
+    };
+
+    const handleWinnerStatsToggled = (data) => {
+      if (data?.winnerStatsEnabled !== undefined) {
+        setWinnerStatsEnabled(Boolean(data.winnerStatsEnabled));
+      }
+    };
+
+    const handleTeamElimAnimToggled = (data) => {
+      if (data?.teamElimAnimEnabled !== undefined) {
+        setTeamElimAnimEnabled(Boolean(data.teamElimAnimEnabled));
+      }
+    };
+
     const handlePredictionUpdated = (pred) => {
       if (pred) setLivePrediction(pred);
     };
@@ -364,7 +449,7 @@ const ControlPanel = () => {
       }
     };
 
-    const handleSyncRoomState = ({ controls, timer, tournament: tMeta, prediction: syncPred, matchEnding, crewPresence: syncPresence } = {}) => {
+    const handleSyncRoomState = ({ controls, timer, tournament: tMeta, prediction: syncPred, matchEnding, mapIntro, presentation, crewPresence: syncPresence } = {}) => {
       if (tMeta) {
         setTournament((prev) => ({ ...(prev || {}), ...tMeta }));
       }
@@ -385,16 +470,23 @@ const ControlPanel = () => {
         if (controls.killLeaderEnabled !== undefined) {
           setKillLeaderEnabled(Boolean(controls.killLeaderEnabled));
         }
+        if (controls.mapIntroEnabled !== undefined) {
+          setMapIntroEnabled(Boolean(controls.mapIntroEnabled));
+        }
+        if (controls.winnerStatsEnabled !== undefined) {
+          setWinnerStatsEnabled(Boolean(controls.winnerStatsEnabled));
+        }
+        if (controls.teamElimAnimEnabled !== undefined) {
+          setTeamElimAnimEnabled(Boolean(controls.teamElimAnimEnabled));
+        }
         if (controls.predictionEnabled !== undefined) {
           setPredictionEnabled(Boolean(controls.predictionEnabled));
         }
-        if (controls.hideAll === false) {
+        if (controls.hideAll === false && !mapIntro && !matchEnding) {
           clearAllAnimations();
         }
       }
-      if (matchEnding) {
-        syncMatchEndingFromServer(matchEnding, controls);
-      }
+      syncPresentationFromServer(presentation, matchEnding, mapIntro, controls);
       if (timer) {
         setTimerState({
           running: Boolean(timer.running),
@@ -408,7 +500,7 @@ const ControlPanel = () => {
       if (!updatedControls) return;
       setWidgetVisibility((prev) => {
         if (prev.hideAll && updatedControls.hideAll === false) {
-          clearAllAnimations();
+          applyServerPresentationState({ state: PRESENTATION_STATES.LIVE_HUD });
         }
         return { ...prev, ...updatedControls };
       });
@@ -420,6 +512,15 @@ const ControlPanel = () => {
       }
       if (updatedControls.killLeaderEnabled !== undefined) {
         setKillLeaderEnabled(Boolean(updatedControls.killLeaderEnabled));
+      }
+      if (updatedControls.mapIntroEnabled !== undefined) {
+        setMapIntroEnabled(Boolean(updatedControls.mapIntroEnabled));
+      }
+      if (updatedControls.winnerStatsEnabled !== undefined) {
+        setWinnerStatsEnabled(Boolean(updatedControls.winnerStatsEnabled));
+      }
+      if (updatedControls.teamElimAnimEnabled !== undefined) {
+        setTeamElimAnimEnabled(Boolean(updatedControls.teamElimAnimEnabled));
       }
       if (updatedControls.predictionEnabled !== undefined) {
         setPredictionEnabled(Boolean(updatedControls.predictionEnabled));
@@ -468,7 +569,12 @@ const ControlPanel = () => {
     const unsubscribePrediction = on('prediction_updated', handlePredictionUpdated);
     const unsubscribePredToggle = on('prediction_toggled', handlePredictionToggled);
     const unsubscribeLifecycleRejected = on('player_lifecycle_rejected', handleLifecycleRejected);
-    const unsubscribeCleared = on('animations_cleared', handleAnimationsCleared);
+    const unsubscribeCleared = on('animations_cleared', (payload) => clearAllAnimations(payload?.reason || null));
+    const unsubscribeMapIntroStarted = on('map_intro_started', handleMapIntroStarted);
+    const unsubscribePresentationState = on('presentation_state_updated', handlePresentationStateUpdated);
+    const unsubscribeMapIntroToggled = on('map_intro_toggled', handleMapIntroToggled);
+    const unsubscribeWinnerStatsToggled = on('winner_stats_toggled', handleWinnerStatsToggled);
+    const unsubscribeTeamElimToggled = on('team_elim_anim_toggled', handleTeamElimAnimToggled);
     const unsubscribeLocked = on('tournament_locked', handleTournamentLocked);
 
     if (socket) {
@@ -497,6 +603,11 @@ const ControlPanel = () => {
       unsubscribePredToggle();
       unsubscribeLifecycleRejected();
       unsubscribeCleared();
+      unsubscribeMapIntroStarted();
+      unsubscribePresentationState();
+      unsubscribeMapIntroToggled();
+      unsubscribeWinnerStatsToggled();
+      unsubscribeTeamElimToggled();
       unsubscribeLocked();
       if (socket) {
         socket.off('permission_denied', handlePermissionDenied);
@@ -508,7 +619,7 @@ const ControlPanel = () => {
       }
       leaveMatch(tournament.stream_key);
     };
-  }, [tournament?.stream_key, socket, connected, enqueueElimination, enqueueKillLeader, cancelKillLeader, enqueueVictory, clearAllAnimations]);
+  }, [tournament?.stream_key, socket, connected, enqueueMapIntro, enqueueElimination, enqueueKillLeader, cancelKillLeader, enqueueVictory, syncPresentationFromServer, applyServerPresentationState, clearAllAnimations]);
 
   // STRICTLY LOCKED SLOT ORDER: Never re-sort operator rows by kills/points
   const lockedTeams = useMemo(() => {
@@ -684,9 +795,10 @@ const ControlPanel = () => {
       return;
     }
     const curNum = Number(tournament?.current_match_number) || 1;
-    const maps = GAME_MAPS[tournament?.game_name] || GAME_MAPS.BGMI;
-    const curIdx = maps.indexOf(tournament?.current_map_name);
-    const suggestedMap = maps[(curIdx + 1) % maps.length];
+    const maps = getMapsForGame(tournament?.game_name).map((m) => m.name);
+    const curEntry = resolveMapEntry(tournament?.game_name, tournament?.current_map_name);
+    const curIdx = maps.indexOf(curEntry.name);
+    const suggestedMap = curIdx >= 0 ? maps[(curIdx + 1) % maps.length] : maps[0];
     setNextMatchForm({ nextMatchNumber: curNum + 1, mapName: suggestedMap });
     setShowNextMatchModal(true);
   };
@@ -1019,10 +1131,50 @@ const ControlPanel = () => {
       setShowOverallBoard(false);
       toggleOverallBoard(tournament.stream_key, false);
     }
-    if (widgetVisibility.hideAll) {
-      clearAllAnimations();
+    // Emergency Clean Screen: always force hideAll:true and clear cinematics when pressed during a cinematic presentation
+    if (isCinematicPresentationState(presentationState) || !widgetVisibility.hideAll) {
+      clearAllAnimations('clean_screen');
+      applyOverlayControls((prev) => ({ ...prev, hideAll: true }));
+      return;
     }
-    applyOverlayControls((prev) => ({ ...prev, hideAll: !prev.hideAll }));
+    applyOverlayControls((prev) => ({ ...prev, hideAll: false }));
+  };
+
+  const handleStartMatch = () => {
+    if (isCompleted) {
+      showToast('error', 'Tournament is completed. Reset points or reopen before starting a match.');
+      return;
+    }
+    if (!permissions.can_manage_overlay) {
+      alert('Permission Denied: You do not have permission to start matches.');
+      return;
+    }
+    if (isCinematicPresentationState(presentationState)) {
+      return;
+    }
+    if (!tournament?.stream_key) return;
+    const clientEventId = `start-${tournament.current_match_number || 1}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setWidgetVisibility((prev) => ({ ...prev, hideAll: true }));
+    startMatch(tournament.stream_key, clientEventId);
+  };
+
+  const handleShowAllHud = () => {
+    if (!permissions.can_manage_overlay) {
+      alert('Permission Denied: You do not have permission to activate overlay HUD.');
+      return;
+    }
+    if (isCinematicPresentationState(presentationState)) {
+      return;
+    }
+    if (showOverallBoard && tournament?.stream_key) {
+      setShowOverallBoard(false);
+      toggleOverallBoard(tournament.stream_key, false);
+    }
+    if (tournament?.stream_key) {
+      setWidgetVisibility((prev) => ({ ...prev, hideAll: false }));
+      applyServerPresentationState({ state: PRESENTATION_STATES.LIVE_HUD });
+      showAllHud(tournament.stream_key);
+    }
   };
 
   const handleTogglePrediction = async () => {
@@ -1081,6 +1233,60 @@ const ControlPanel = () => {
     }
   };
 
+  const handleToggleMapIntro = async () => {
+    if (!permissions.can_manage_overlay) {
+      alert('Permission Denied: You do not have permission to control Map Introduction.');
+      return;
+    }
+    const next = !mapIntroEnabled;
+    setMapIntroEnabled(next);
+    if (connected && tournament?.stream_key) {
+      toggleMapIntro(tournament.stream_key, next);
+    } else if (tournament?.id) {
+      try {
+        await tournamentsApi.toggleMapIntro(tournament.id, next);
+      } catch (err) {
+        showToast('error', err.response?.data?.error || 'Failed to persist Map Introduction setting');
+      }
+    }
+  };
+
+  const handleToggleWinnerStats = async () => {
+    if (!permissions.can_manage_overlay) {
+      alert('Permission Denied: You do not have permission to control Winner Statistics.');
+      return;
+    }
+    const next = !winnerStatsEnabled;
+    setWinnerStatsEnabled(next);
+    if (connected && tournament?.stream_key) {
+      toggleWinnerStats(tournament.stream_key, next);
+    } else if (tournament?.id) {
+      try {
+        await tournamentsApi.toggleWinnerStats(tournament.id, next);
+      } catch (err) {
+        showToast('error', err.response?.data?.error || 'Failed to persist Winner Statistics setting');
+      }
+    }
+  };
+
+  const handleToggleTeamElimAnim = async () => {
+    if (!permissions.can_manage_overlay) {
+      alert('Permission Denied: You do not have permission to control Team Elimination Animation.');
+      return;
+    }
+    const next = !teamElimAnimEnabled;
+    setTeamElimAnimEnabled(next);
+    if (connected && tournament?.stream_key) {
+      toggleTeamElimAnim(tournament.stream_key, next);
+    } else if (tournament?.id) {
+      try {
+        await tournamentsApi.toggleTeamElimAnim(tournament.id, next);
+      } catch (err) {
+        showToast('error', err.response?.data?.error || 'Failed to persist Team Elimination Animation setting');
+      }
+    }
+  };
+
   const handleToggleOverallBoard = async () => {
     if (!permissions.can_manage_overlay) {
       alert('Permission Denied: You do not have permission to control overlay graphics.');
@@ -1123,18 +1329,12 @@ const ControlPanel = () => {
         if (!permissions.can_manage_overlay) {
           return;
         }
-        setWidgetVisibility((prev) => {
-          const next = { ...prev, hideAll: !prev.hideAll };
-          if (tournament?.stream_key) {
-            updateOverlayControls(tournament.stream_key, next);
-          }
-          return next;
-        });
+        handleToggleHideAll();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [tournament?.stream_key, updateOverlayControls, permissions.can_manage_overlay]);
+  });
 
   const handleWinner = (team) => {
     if (isCompleted) {
@@ -1640,7 +1840,9 @@ const ControlPanel = () => {
                 stageLabel={(tournament.current_map_name || tournament.tournament_name || 'ERANGEL').toUpperCase()}
                 eliminationBanner={activeElimination}
                 newKillLeaderBanner={activeKillLeader}
+                mapIntroBanner={activeMapIntro}
                 winnerBanner={activeVictory}
+                winnerStatsBanner={activeWinnerStats}
                 prediction={livePrediction}
                 showBlackBackdrop={showBlackBackdrop}
                 widgetVisibility={{
@@ -1663,7 +1865,42 @@ const ControlPanel = () => {
           <div className="quick-triggers-card">
             <div className="quick-triggers-head">
               <span className="quick-triggers-title">MATCH TIMER &amp; HUD CONTROLS</span>
-              <span className="quick-triggers-kbd">Press H for Clean Screen</span>
+              {(() => {
+                const st = getPresentationStatusBadge(presentationState, widgetVisibility.hideAll);
+                return <span className={`cp-presentation-status-pill ${st.cls}`}>{st.label}</span>;
+              })()}
+            </div>
+
+            {/* Match Presentation Lifecycle: START MATCH & Manual SHOW ALL HUD */}
+            <div className="cp-match-action-row">
+              <button
+                type="button"
+                onClick={handleStartMatch}
+                className="cp-start-match-btn"
+                disabled={!permissions.can_manage_overlay || isCompleted || isCinematicPresentationState(presentationState)}
+                title={
+                  isCompleted
+                    ? 'Locked: Tournament completed'
+                    : isCinematicPresentationState(presentationState)
+                      ? 'Presentation currently playing'
+                      : 'Start Match & Trigger Cinematic Map Introduction (HUD remains hidden until SHOW ALL HUD)'
+                }
+              >
+                START MATCH
+              </button>
+              <button
+                type="button"
+                onClick={handleShowAllHud}
+                className={`cp-show-hud-btn ${!widgetVisibility.hideAll && !hideOrdinaryHud ? 'is-active' : ''}`}
+                disabled={!permissions.can_manage_overlay || isCinematicPresentationState(presentationState)}
+                title={
+                  isCinematicPresentationState(presentationState)
+                    ? 'Cannot activate HUD while cinematic presentation is playing'
+                    : 'Reveal enabled live broadcast HUD elements'
+                }
+              >
+                SHOW ALL HUD
+              </button>
             </div>
 
             {/* Compact Match Timer Controller */}
@@ -1709,67 +1946,86 @@ const ControlPanel = () => {
               </button>
             </form>
 
-            {/* Dedicated Booyah / Chicken Dinner Animation ON/OFF Toggle */}
-            <button
-              type="button"
-              onClick={handleToggleVictoryAnimation}
-              className={`trigger-switch-btn cp-victory-anim-toggle ${victoryAnimationEnabled ? 'is-on' : 'is-off'}`}
-              disabled={!permissions.can_manage_overlay}
-              style={{ opacity: permissions.can_manage_overlay ? 1 : 0.45, cursor: permissions.can_manage_overlay ? 'pointer' : 'not-allowed' }}
-              title={
-                permissions.can_manage_overlay
-                  ? 'Toggle Booyah / Chicken Dinner / Champion Rush Victory Animations (Scoring remains active)'
-                  : 'Disabled: Requires Overlay permission'
-              }
-            >
-              <span>Booyah / Chicken Dinner Animation</span>
-              <span className={`cp-toggle-pill ${victoryAnimationEnabled ? 'is-on' : 'is-off'}`}>
-                {victoryAnimationEnabled ? 'ON' : 'OFF'}
-              </span>
-            </button>
+            {/* Independent Broadcast Animation Settings (Compact Grid) */}
+            <div className="cp-anim-toggles-grid" role="group" aria-label="Broadcast Animation Settings">
+              <button
+                type="button"
+                onClick={handleToggleMapIntro}
+                className={`cp-anim-toggle-chip ${mapIntroEnabled ? 'is-on' : 'is-off'}`}
+                disabled={!permissions.can_manage_overlay}
+                title="Toggle Full-Screen Cinematic Map Introduction on START MATCH"
+              >
+                <span>Map Intro</span>
+                <span className={`cp-toggle-pill ${mapIntroEnabled ? 'is-on' : 'is-off'}`}>
+                  {mapIntroEnabled ? 'ON' : 'OFF'}
+                </span>
+              </button>
 
-            {/* Compact New Kill Leader Animation ON/OFF Toggle */}
-            <button
-              type="button"
-              onClick={handleToggleKillLeader}
-              className={`trigger-switch-btn cp-victory-anim-toggle ${killLeaderEnabled ? 'is-on' : 'is-off'}`}
-              disabled={!permissions.can_manage_overlay}
-              style={{ opacity: permissions.can_manage_overlay ? 1 : 0.45, cursor: permissions.can_manage_overlay ? 'pointer' : 'not-allowed' }}
-              title={
-                permissions.can_manage_overlay
-                  ? 'Toggle Automatic New Kill Leader Broadcast Animations (Leader tracking stays active)'
-                  : 'Disabled: Requires Overlay permission'
-              }
-            >
-              <span>New Kill Leader Animation</span>
-              <span className={`cp-toggle-pill ${killLeaderEnabled ? 'is-on' : 'is-off'}`}>
-                {killLeaderEnabled ? 'ON' : 'OFF'}
-              </span>
-            </button>
+              <button
+                type="button"
+                onClick={handleToggleTeamElimAnim}
+                className={`cp-anim-toggle-chip ${teamElimAnimEnabled ? 'is-on' : 'is-off'}`}
+                disabled={!permissions.can_manage_overlay}
+                title="Toggle Team Elimination Feed Banner (Team elimination & scoring unaffected)"
+              >
+                <span>Team Elim</span>
+                <span className={`cp-toggle-pill ${teamElimAnimEnabled ? 'is-on' : 'is-off'}`}>
+                  {teamElimAnimEnabled ? 'ON' : 'OFF'}
+                </span>
+              </button>
 
-            {/* Dedicated Live Win Prediction ON/OFF Toggle & Status */}
-            <button
-              type="button"
-              onClick={handleTogglePrediction}
-              className={`trigger-switch-btn cp-victory-anim-toggle ${predictionEnabled ? 'is-on' : 'is-off'}`}
-              disabled={!permissions.can_manage_overlay}
-              style={{ opacity: permissions.can_manage_overlay ? 1 : 0.45, cursor: permissions.can_manage_overlay ? 'pointer' : 'not-allowed' }}
-              title={
-                permissions.can_manage_overlay
-                  ? 'Auto-activates Live Win Probability overlay when <= 4 squads remain'
-                  : 'Disabled: Requires Overlay permission'
-              }
-            >
-              <span>
-                Live Win Prediction
-                {livePrediction?.teams?.length >= 2 && livePrediction?.teams?.length <= 4
-                  ? ` (${livePrediction.teams.length} Teams • ${livePrediction.mode === 'calibrated' ? 'Calibrated' : 'Est.'})`
-                  : ''}
-              </span>
-              <span className={`cp-toggle-pill ${predictionEnabled ? 'is-on' : 'is-off'}`}>
-                {predictionEnabled ? 'ON' : 'OFF'}
-              </span>
-            </button>
+              <button
+                type="button"
+                onClick={handleToggleVictoryAnimation}
+                className={`cp-anim-toggle-chip ${victoryAnimationEnabled ? 'is-on' : 'is-off'}`}
+                disabled={!permissions.can_manage_overlay}
+                title="Toggle Booyah / Chicken Dinner / Champion Rush Victory Animations"
+              >
+                <span>Victory Anim</span>
+                <span className={`cp-toggle-pill ${victoryAnimationEnabled ? 'is-on' : 'is-off'}`}>
+                  {victoryAnimationEnabled ? 'ON' : 'OFF'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleWinnerStats}
+                className={`cp-anim-toggle-chip ${winnerStatsEnabled ? 'is-on' : 'is-off'}`}
+                disabled={!permissions.can_manage_overlay}
+                title="Toggle Post-Match Winning Team Statistics Presentation"
+              >
+                <span>Winner Stats</span>
+                <span className={`cp-toggle-pill ${winnerStatsEnabled ? 'is-on' : 'is-off'}`}>
+                  {winnerStatsEnabled ? 'ON' : 'OFF'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleKillLeader}
+                className={`cp-anim-toggle-chip ${killLeaderEnabled ? 'is-on' : 'is-off'}`}
+                disabled={!permissions.can_manage_overlay}
+                title="Toggle Automatic New Kill Leader Animations"
+              >
+                <span>Kill Leader</span>
+                <span className={`cp-toggle-pill ${killLeaderEnabled ? 'is-on' : 'is-off'}`}>
+                  {killLeaderEnabled ? 'ON' : 'OFF'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleTogglePrediction}
+                className={`cp-anim-toggle-chip ${predictionEnabled ? 'is-on' : 'is-off'}`}
+                disabled={!permissions.can_manage_overlay}
+                title="Toggle Live Win Prediction in Top 4 Box"
+              >
+                <span>Prediction</span>
+                <span className={`cp-toggle-pill ${predictionEnabled ? 'is-on' : 'is-off'}`}>
+                  {predictionEnabled ? 'ON' : 'OFF'}
+                </span>
+              </button>
+            </div>
 
             <button
               type="button"
@@ -1777,9 +2033,9 @@ const ControlPanel = () => {
               className={`master-clean-btn is-full ${widgetVisibility.hideAll ? 'is-hidden-active' : ''}`}
               disabled={!permissions.can_manage_overlay}
               style={{ opacity: permissions.can_manage_overlay ? 1 : 0.45, cursor: permissions.can_manage_overlay ? 'pointer' : 'not-allowed' }}
-              title={permissions.can_manage_overlay ? 'Toggle Clean Screen' : 'Disabled: Requires Overlay permission'}
+              title={permissions.can_manage_overlay ? 'Emergency Clean Screen Override (Press H)' : 'Disabled: Requires Overlay permission'}
             >
-              {widgetVisibility.hideAll ? (
+              {widgetVisibility.hideAll && !isCinematicPresentationState(presentationState) ? (
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="15" height="15">
                   <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
                   <circle cx="12" cy="12" r="3" />
@@ -1790,7 +2046,13 @@ const ControlPanel = () => {
                   <line x1="1" y1="1" x2="23" y2="23" />
                 </svg>
               )}
-              <span>{widgetVisibility.hideAll ? 'SHOW ALL HUD' : 'HIDE ALL HUD (CLEAN SCREEN)'}</span>
+              <span>
+                {isCinematicPresentationState(presentationState)
+                  ? 'CANCEL PRESENTATION (CLEAN SCREEN)'
+                  : widgetVisibility.hideAll
+                    ? 'HUD HIDDEN (PRESS SHOW ALL HUD)'
+                    : 'HIDE ALL HUD (CLEAN SCREEN)'}
+              </span>
             </button>
 
             <div className="quick-triggers-grid">
@@ -1928,12 +2190,30 @@ const ControlPanel = () => {
                     onChange={(e) => setNextMatchForm((p) => ({ ...p, mapName: e.target.value }))}
                     className="cp-input"
                   >
-                    {(GAME_MAPS[tournament.game_name] || GAME_MAPS.BGMI).map((m) => (
-                      <option key={m} value={m}>{m}</option>
+                    {getMapsForGame(tournament.game_name).map((m) => (
+                      <option key={m.id} value={m.name}>{m.name}</option>
                     ))}
                   </select>
                 </label>
               </div>
+              {(() => {
+                const previewMap = resolveMapEntry(tournament.game_name, nextMatchForm.mapName);
+                return (
+                  <div className="cp-next-map-preview">
+                    <div className="cp-next-map-thumb">
+                      {previewMap.imageUrl ? (
+                        <img src={previewMap.imageUrl} alt={previewMap.name} />
+                      ) : (
+                        <span className="tfm-map-fallback-badge">{previewMap.name.slice(0, 3).toUpperCase()}</span>
+                      )}
+                    </div>
+                    <div className="cp-next-map-meta">
+                      <strong>{previewMap.name}</strong>
+                      <span>{previewMap.hasAsset ? `${previewMap.game} • Asset Ready` : `${previewMap.game} • Map-Name Intro Fallback`}</span>
+                    </div>
+                  </div>
+                );
+              })()}
               <div className="cp-modal-foot">
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowNextMatchModal(false)}>
                   Cancel

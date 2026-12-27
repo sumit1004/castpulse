@@ -1,7 +1,12 @@
 import express from 'express';
 import { queryOne, query } from '../db.js';
-import { computeTournamentStandings, computeOverallStandings } from '../utils/scoring.js';
+import {
+  computeTournamentStandings,
+  computeOverallStandings,
+  resolveTournamentAnimationSettings,
+} from '../utils/scoring.js';
 import { computeWinPrediction } from '../utils/winPredictor.js';
+import { resolveMapEntry } from '../utils/mapCatalog.js';
 
 const router = express.Router();
 
@@ -40,6 +45,10 @@ router.get('/:streamKey', async (req, res) => {
       ? overallStandings.find((t) => Number(t.team_id) === Number(tournament.champion_team_id)) || null
       : null;
 
+    const parsedLayoutGeom = tournament.layout_geometry_json ? JSON.parse(tournament.layout_geometry_json) : null;
+    const resolvedAnims = resolveTournamentAnimationSettings(tournament, parsedLayoutGeom);
+    const resolvedMap = resolveMapEntry(tournament.game_name, tournament.current_map_name);
+
     res.json({
       tournament: {
         id: tournament.id,
@@ -48,7 +57,8 @@ router.get('/:streamKey', async (req, res) => {
         kill_point_value: Number.isFinite(Number(tournament.kill_point_value)) ? Number(tournament.kill_point_value) : 1,
         placement_points: placementPoints,
         current_match_number: tournament.current_match_number || 1,
-        current_map_name: tournament.current_map_name || 'Erangel',
+        current_map_name: resolvedMap.name,
+        map_entry: resolvedMap,
         match_label: tournament.match_label || 'GAME 1',
         stage_label: tournament.stage_label || 'GRAND FINALS',
         status: tournament.status,
@@ -62,6 +72,9 @@ router.get('/:streamKey', async (req, res) => {
           tournament.kill_leader_enabled === null || tournament.kill_leader_enabled === undefined
             ? true
             : Boolean(tournament.kill_leader_enabled),
+        map_intro_enabled: resolvedAnims.mapIntroEnabled,
+        winner_stats_enabled: resolvedAnims.winnerStatsEnabled,
+        team_elim_anim_enabled: resolvedAnims.teamElimAnimEnabled,
         prediction_enabled:
           tournament.prediction_enabled === null || tournament.prediction_enabled === undefined
             ? true
@@ -86,7 +99,7 @@ router.get('/:streamKey', async (req, res) => {
         accent_color: tournament.accent_color || '#ffd000',
         bg_opacity: tournament.bg_opacity !== null && tournament.bg_opacity !== undefined ? Number(tournament.bg_opacity) : 0.92,
         sponsor_logos: tournament.sponsor_logos_json ? JSON.parse(tournament.sponsor_logos_json) : [],
-        layout_geometry: tournament.layout_geometry_json ? JSON.parse(tournament.layout_geometry_json) : null,
+        layout_geometry: parsedLayoutGeom,
         extra_elements: tournament.extra_elements_json ? JSON.parse(tournament.extra_elements_json) : [],
       },
       organization: {

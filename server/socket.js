@@ -5,7 +5,9 @@ import {
   computeOverallStandings,
   evaluateChampionRushQualifications,
   serializeTournamentMeta,
+  resolveTournamentAnimationSettings,
 } from './utils/scoring.js';
+import { resolveMapEntry } from './utils/mapCatalog.js';
 import {
   eliminateTeamTx,
   reviveTeamTx,
@@ -40,11 +42,50 @@ const DEFAULT_ROOM_CONTROLS = {
   showOverallBoard: false,
   victoryAnimationEnabled: true,
   killLeaderEnabled: true,
+  mapIntroEnabled: false,
+  winnerStatsEnabled: false,
+  teamElimAnimEnabled: true,
   predictionEnabled: true,
   respawnEnabled: true,
 };
 
 const activeRoomStates = new Map();
+
+async function attachPresentationMeta(tourneyRow, db = null) {
+  if (!tourneyRow) return null;
+  const runOne = db ? db.queryOne : queryOne;
+  let layoutGeomJson = tourneyRow.layout_geometry_json || null;
+  if (!layoutGeomJson && tourneyRow.template_id) {
+    const tpl = await runOne('SELECT layout_geometry_json FROM templates WHERE id = ?', [tourneyRow.template_id]);
+    layoutGeomJson = tpl?.layout_geometry_json || null;
+  }
+  let orgName = tourneyRow.org_name || null;
+  let orgLogoUrl = tourneyRow.org_logo_url || null;
+  if (!orgName && tourneyRow.user_id) {
+    const org = await runOne('SELECT org_name, logo_url FROM organizations WHERE user_id = ?', [tourneyRow.user_id]);
+    if (org) {
+      orgName = org.org_name || null;
+      orgLogoUrl = org.logo_url || null;
+    }
+  }
+  return {
+    ...tourneyRow,
+    layout_geometry_json: layoutGeomJson,
+    org_name: orgName,
+    org_logo_url: orgLogoUrl,
+  };
+}
+
+function getParsedTemplateGeometry(tourneyRow) {
+  if (!tourneyRow?.layout_geometry_json) return {};
+  try {
+    return typeof tourneyRow.layout_geometry_json === 'string'
+      ? JSON.parse(tourneyRow.layout_geometry_json)
+      : tourneyRow.layout_geometry_json || {};
+  } catch {
+    return {};
+  }
+}
 
 export function getOrCreateRoomState(streamKey) {
   if (!activeRoomStates.has(streamKey)) {
@@ -57,9 +98,20 @@ export function getOrCreateRoomState(streamKey) {
       timer: { running: false, seconds: 0, updatedAt: null },
       latestPrediction: null,
       matchEnding: null,
-      matchEndingTimer: null,
+      matchEndingTimers: [],
+      mapIntro: null,
+      mapIntroTimer: null,
+      presentation: {
+        state: 'READY',
+        matchNumber: 1,
+        startedAt: null,
+        endsAt: null,
+        durationMs: 0,
+        eventId: null,
+      },
       processedLifecycleEvents: new Set(),
       processedKillEvents: new Set(),
+      processedStartMatchEvents: new Set(),
       onlineOperators: new Map(),
       recentActions: [],
     });
@@ -67,21 +119,47 @@ export function getOrCreateRoomState(streamKey) {
   return activeRoomStates.get(streamKey);
 }
 
-export function clearRoomMatchEndingState(streamKey, resetHideAll = true) {
-  const roomState = getOrCreateRoomState(streamKey);
-  if (roomState.matchEndingTimer) {
-    clearTimeout(roomState.matchEndingTimer);
-    roomState.matchEndingTimer = null;
+function clearRoomMapIntroTimers(roomState) {
+  if (roomState.mapIntroTimer) {
+    clearTimeout(roomState.mapIntroTimer);
+    roomState.mapIntroTimer = null;
+  }
+  roomState.mapIntro = null;
+}
+
+function clearRoomEndingTimers(roomState) {
+  if (Array.isArray(roomState.matchEndingTimers)) {
+    for (const t of roomState.matchEndingTimers) {
+      clearTimeout(t);
+    }
+    roomState.matchEndingTimers = [];
   }
   roomState.matchEnding = null;
+}
+
+export function clearRoomMatchEndingState(streamKey, resetHideAll = true) {
+  const roomState = getOrCreateRoomState(streamKey);
+  clearRoomEndingTimers(roomState);
+  clearRoomMapIntroTimers(roomState);
   if (resetHideAll) {
     roomState.controls.hideAll = false;
+    roomState.presentation = {
+      state: 'READY',
+      matchNumber: roomState.presentation?.matchNumber || 1,
+      startedAt: null,
+      endsAt: null,
+      durationMs: 0,
+      eventId: null,
+    };
   }
   if (roomState.processedLifecycleEvents) {
     roomState.processedLifecycleEvents.clear();
   }
   if (roomState.processedKillEvents) {
     roomState.processedKillEvents.clear();
+  }
+  if (resetHideAll && roomState.processedStartMatchEvents) {
+    roomState.processedStartMatchEvents.clear();
   }
   if (resetHideAll && roomState.recentActions) {
     roomState.recentActions = [];
@@ -134,44 +212,138 @@ function checkCrewSlotLock(auth, teamRow) {
   return { locked: false };
 }
 
+function isAnyCinematicPlayingState(stateName) {
+  return (
+    stateName === 'MAP_INTRO_PLAYING' ||
+    stateName === 'FINAL_ELIMINATION' ||
+    stateName === 'BLACK_TRANSITION' ||
+    stateName === 'VICTORY_PLAYING' ||
+    stateName === 'CHAMPIONSHIP_PLAYING' ||
+    stateName === 'WINNER_STATS_PLAYING'
+  );
+}
+
 function scheduleRoomMatchEndingState(io, streamKey, tournament, winnerPayload, hasFinalElimination) {
   const roomState = getOrCreateRoomState(streamKey);
-  if (roomState.matchEndingTimer) {
-    clearTimeout(roomState.matchEndingTimer);
-    roomState.matchEndingTimer = null;
-  }
+  clearRoomEndingTimers(roomState);
+  clearRoomMapIntroTimers(roomState);
+
+  const geom = getParsedTemplateGeometry(tournament);
+  const resolved = resolveTournamentAnimationSettings(tournament, geom);
+
   const victoryEnabled =
     tournament?.victory_animation_enabled === undefined || tournament?.victory_animation_enabled === null
       ? Boolean(roomState.controls.victoryAnimationEnabled)
       : Boolean(tournament.victory_animation_enabled);
+  const winnerStatsEnabled =
+    tournament?.winner_stats_enabled === undefined || tournament?.winner_stats_enabled === null
+      ? Boolean(resolved.winnerStatsEnabled)
+      : Boolean(tournament.winner_stats_enabled);
+  const teamElimAnimEnabled =
+    tournament?.team_elim_anim_enabled === undefined || tournament?.team_elim_anim_enabled === null
+      ? Boolean(resolved.teamElimAnimEnabled)
+      : Boolean(tournament.team_elim_anim_enabled);
 
-  const elimWindowMs = hasFinalElimination ? 1000 : 0;
+  const effectiveFinalElim = Boolean(hasFinalElimination) && teamElimAnimEnabled;
+  const elimWindowMs = effectiveFinalElim ? 1000 : 0;
   const victoryDurMs = victoryEnabled
     ? winnerPayload?.isTournamentChampion
       ? 5600
       : 4400
     : 0;
-  const totalMs = elimWindowMs + victoryDurMs;
+  const rawStatsDur = Number(geom?.winnerStats?.durationMs);
+  const winnerStatsDurMs = winnerStatsEnabled
+    ? Math.max(2000, Math.min(10000, Number.isFinite(rawStatsDur) ? rawStatsDur : 5000))
+    : 0;
+
+  const totalMs = elimWindowMs + victoryDurMs + winnerStatsDurMs;
   const now = Date.now();
+  const elimEndsAt = now + elimWindowMs;
+  const victoryEndsAt = elimEndsAt + victoryDurMs;
+  const statsEndsAt = victoryEndsAt + winnerStatsDurMs;
+  const matchNumber = Number(tournament?.current_match_number) || 1;
 
   roomState.matchEnding = {
-    matchNumber: Number(tournament?.current_match_number) || 1,
-    hasFinalElimination: Boolean(hasFinalElimination),
-    elimEndsAt: now + elimWindowMs,
-    victoryEndsAt: now + totalMs,
+    matchNumber,
+    hasFinalElimination: effectiveFinalElim,
+    elimEndsAt,
+    victoryEndsAt,
+    statsEndsAt,
     victoryEnabled,
+    winnerStatsEnabled,
+    winnerStatsDurationMs: winnerStatsDurMs,
     winnerPayload,
-    completed: false,
+    completed: totalMs <= 0,
   };
 
-  roomState.matchEndingTimer = setTimeout(() => {
+  const initialState = effectiveFinalElim
+    ? 'FINAL_ELIMINATION'
+    : victoryEnabled
+      ? winnerPayload?.isTournamentChampion
+        ? 'CHAMPIONSHIP_PLAYING'
+        : 'VICTORY_PLAYING'
+      : winnerStatsEnabled
+        ? 'WINNER_STATS_PLAYING'
+        : 'MATCH_ENDED_HIDDEN';
+
+  roomState.presentation = {
+    state: initialState,
+    matchNumber,
+    startedAt: now,
+    endsAt: statsEndsAt,
+    durationMs: totalMs,
+    eventId: winnerPayload?.eventId || crypto.randomUUID(),
+  };
+
+  io.to(`stream_${streamKey}`).emit('presentation_state_updated', roomState.presentation);
+
+  if (totalMs <= 0) {
+    roomState.controls.hideAll = true;
+    io.to(`stream_${streamKey}`).emit('overlay_controls_updated', roomState.controls);
+    return;
+  }
+
+  if (effectiveFinalElim && (victoryEnabled || winnerStatsEnabled)) {
+    const tAfterElim = setTimeout(() => {
+      const nextPhase = victoryEnabled
+        ? winnerPayload?.isTournamentChampion
+          ? 'CHAMPIONSHIP_PLAYING'
+          : 'VICTORY_PLAYING'
+        : 'WINNER_STATS_PLAYING';
+      roomState.presentation = {
+        ...roomState.presentation,
+        state: nextPhase,
+      };
+      io.to(`stream_${streamKey}`).emit('presentation_state_updated', roomState.presentation);
+    }, elimWindowMs);
+    roomState.matchEndingTimers.push(tAfterElim);
+  }
+
+  if (victoryEnabled && winnerStatsEnabled) {
+    const tStartStats = setTimeout(() => {
+      roomState.presentation = {
+        ...roomState.presentation,
+        state: 'WINNER_STATS_PLAYING',
+      };
+      io.to(`stream_${streamKey}`).emit('presentation_state_updated', roomState.presentation);
+    }, elimWindowMs + victoryDurMs);
+    roomState.matchEndingTimers.push(tStartStats);
+  }
+
+  const tComplete = setTimeout(() => {
     roomState.controls.hideAll = true;
     if (roomState.matchEnding) {
       roomState.matchEnding.completed = true;
     }
-    roomState.matchEndingTimer = null;
+    roomState.matchEndingTimers = [];
+    roomState.presentation = {
+      ...roomState.presentation,
+      state: 'MATCH_ENDED_HIDDEN',
+    };
     io.to(`stream_${streamKey}`).emit('overlay_controls_updated', roomState.controls);
+    io.to(`stream_${streamKey}`).emit('presentation_state_updated', roomState.presentation);
   }, Math.max(50, totalMs + 80));
+  roomState.matchEndingTimers.push(tComplete);
 }
 
 export async function broadcastPredictionState(
@@ -462,10 +634,11 @@ export function setupSocketHandlers(io) {
     const handleJoinRoom = async ({ streamKey }) => {
       try {
         if (!streamKey) return;
-        const tournament = await queryOne(
+        const rawTournament = await queryOne(
           'SELECT * FROM tournaments WHERE stream_key = ?',
           [streamKey]
         );
+        const tournament = await attachPresentationMeta(rawTournament);
 
         if (!tournament) {
           socket.emit('error', { message: 'Invalid stream key' });
@@ -491,6 +664,9 @@ export function setupSocketHandlers(io) {
         const roomState = getOrCreateRoomState(streamKey);
         roomState.controls.victoryAnimationEnabled = serializedTourney.victory_animation_enabled;
         roomState.controls.killLeaderEnabled = serializedTourney.kill_leader_enabled;
+        roomState.controls.mapIntroEnabled = serializedTourney.map_intro_enabled;
+        roomState.controls.winnerStatsEnabled = serializedTourney.winner_stats_enabled;
+        roomState.controls.teamElimAnimEnabled = serializedTourney.team_elim_anim_enabled;
         roomState.controls.predictionEnabled = serializedTourney.prediction_enabled;
         roomState.controls.respawnEnabled = serializedTourney.respawn_enabled;
 
@@ -502,8 +678,21 @@ export function setupSocketHandlers(io) {
           const now = Date.now();
           matchEndingSync = {
             ...roomState.matchEnding,
+            remainingStatsMs: Math.max(0, (roomState.matchEnding.statsEndsAt || 0) - now),
             remainingVictoryMs: Math.max(0, (roomState.matchEnding.victoryEndsAt || 0) - now),
             remainingElimMs: Math.max(0, (roomState.matchEnding.elimEndsAt || 0) - now),
+          };
+        }
+
+        let mapIntroSync = null;
+        if (
+          roomState.mapIntro &&
+          roomState.mapIntro.matchNumber === (Number(serializedTourney.current_match_number) || 1) &&
+          Date.now() < (roomState.mapIntro.endsAt || 0)
+        ) {
+          mapIntroSync = {
+            ...roomState.mapIntro,
+            remainingMs: Math.max(0, roomState.mapIntro.endsAt - Date.now()),
           };
         }
 
@@ -534,6 +723,8 @@ export function setupSocketHandlers(io) {
           tournament: serializedTourney,
           prediction,
           matchEnding: matchEndingSync,
+          mapIntro: mapIntroSync,
+          presentation: roomState.presentation,
           recentActions: roomState.recentActions || [],
           crewPresence: {
             count: uniqueOps.size,
@@ -834,10 +1025,16 @@ export function setupSocketHandlers(io) {
           clearRoomMatchEndingState(streamKey, false);
         }
 
-        const serializedTourney = serializeTournamentMeta(txResult.tournament);
+        const enrichedTourney = await attachPresentationMeta(txResult.tournament);
+        const serializedTourney = serializeTournamentMeta(enrichedTourney);
         const roomName = `stream_${streamKey}`;
 
-        if (txResult.elimResult && !txResult.elimResult.alreadyEliminated && txResult.elimResult.eliminatedTeam) {
+        if (
+          txResult.elimResult &&
+          !txResult.elimResult.alreadyEliminated &&
+          txResult.elimResult.eliminatedTeam &&
+          serializedTourney.team_elim_anim_enabled
+        ) {
           io.to(roomName).emit('team_eliminated_animation', {
             eventId: txResult.elimResult.eventId,
             isFinalElimination: Boolean(txResult.elimResult.isFinalElimination),
@@ -860,12 +1057,13 @@ export function setupSocketHandlers(io) {
         if (txResult.elimResult?.winnerPayload) {
           const wp = {
             ...txResult.elimResult.winnerPayload,
-            triggeredByFinalElimination: Boolean(txResult.elimResult.isFinalElimination),
+            winnerStatsEventId: txResult.elimResult.winnerPayload.eventId || crypto.randomUUID(),
+            triggeredByFinalElimination: Boolean(txResult.elimResult.isFinalElimination) && serializedTourney.team_elim_anim_enabled,
           };
           scheduleRoomMatchEndingState(
             io,
             streamKey,
-            txResult.tournament,
+            enrichedTourney,
             wp,
             Boolean(txResult.elimResult.isFinalElimination)
           );
@@ -1139,13 +1337,15 @@ export function setupSocketHandlers(io) {
             clearRoomMatchEndingState(streamKey, false);
           }
 
-          const serializedTourney = serializeTournamentMeta(txResult.tournament);
+          const enrichedTourney = await attachPresentationMeta(txResult.tournament);
+          const serializedTourney = serializeTournamentMeta(enrichedTourney);
           const roomName = `stream_${streamKey}`;
 
           if (
             transition.elimResult &&
             !transition.elimResult.alreadyEliminated &&
-            transition.elimResult.eliminatedTeam
+            transition.elimResult.eliminatedTeam &&
+            serializedTourney.team_elim_anim_enabled
           ) {
             io.to(roomName).emit('team_eliminated_animation', {
               eventId: transition.elimResult.eventId,
@@ -1196,12 +1396,13 @@ export function setupSocketHandlers(io) {
           if (transition.elimResult?.winnerPayload) {
             const wp = {
               ...transition.elimResult.winnerPayload,
-              triggeredByFinalElimination: Boolean(transition.elimResult.isFinalElimination),
+              winnerStatsEventId: transition.elimResult.winnerPayload.eventId || crypto.randomUUID(),
+              triggeredByFinalElimination: Boolean(transition.elimResult.isFinalElimination) && serializedTourney.team_elim_anim_enabled,
             };
             scheduleRoomMatchEndingState(
               io,
               streamKey,
-              txResult.tournament,
+              enrichedTourney,
               wp,
               Boolean(transition.elimResult.isFinalElimination)
             );
@@ -1360,10 +1561,16 @@ export function setupSocketHandlers(io) {
           );
         }
 
-        const serializedTourney = serializeTournamentMeta(txResult.tournament);
+        const enrichedTourney = await attachPresentationMeta(txResult.tournament);
+        const serializedTourney = serializeTournamentMeta(enrichedTourney);
         const roomName = `stream_${streamKey}`;
 
-        if (txResult.elimResult && !txResult.elimResult.alreadyEliminated && txResult.elimResult.eliminatedTeam) {
+        if (
+          txResult.elimResult &&
+          !txResult.elimResult.alreadyEliminated &&
+          txResult.elimResult.eliminatedTeam &&
+          serializedTourney.team_elim_anim_enabled
+        ) {
           io.to(roomName).emit('team_eliminated_animation', {
             eventId: txResult.elimResult.eventId,
             isFinalElimination: Boolean(txResult.elimResult.isFinalElimination),
@@ -1386,12 +1593,13 @@ export function setupSocketHandlers(io) {
         if (txResult.elimResult?.winnerPayload) {
           const wp = {
             ...txResult.elimResult.winnerPayload,
-            triggeredByFinalElimination: Boolean(txResult.elimResult.isFinalElimination),
+            winnerStatsEventId: txResult.elimResult.winnerPayload.eventId || crypto.randomUUID(),
+            triggeredByFinalElimination: Boolean(txResult.elimResult.isFinalElimination) && serializedTourney.team_elim_anim_enabled,
           };
           scheduleRoomMatchEndingState(
             io,
             streamKey,
-            txResult.tournament,
+            enrichedTourney,
             wp,
             Boolean(txResult.elimResult.isFinalElimination)
           );
@@ -1445,8 +1653,37 @@ export function setupSocketHandlers(io) {
       }
 
       const roomState = getOrCreateRoomState(streamKey);
+
+      if (controls.hideAll === true) {
+        clearRoomEndingTimers(roomState);
+        clearRoomMapIntroTimers(roomState);
+        roomState.controls = { ...roomState.controls, ...controls, hideAll: true };
+        roomState.presentation = {
+          state: 'CLEAN_SCREEN',
+          matchNumber: Number(auth.tournament?.current_match_number) || 1,
+          startedAt: null,
+          endsAt: null,
+          durationMs: 0,
+          eventId: null,
+        };
+        io.to(`stream_${streamKey}`).emit('animations_cleared', { reason: 'clean_screen' });
+        io.to(`stream_${streamKey}`).emit('overlay_controls_updated', roomState.controls);
+        io.to(`stream_${streamKey}`).emit('presentation_state_updated', roomState.presentation);
+        return;
+      }
+
       if (controls.hideAll === false) {
+        if (isAnyCinematicPlayingState(roomState.presentation?.state)) {
+          socket.emit('overlay_controls_updated', roomState.controls);
+          socket.emit('presentation_state_updated', roomState.presentation);
+          return;
+        }
         clearRoomMatchEndingState(streamKey, true);
+        roomState.presentation = {
+          ...roomState.presentation,
+          state: 'LIVE_HUD',
+        };
+        io.to(`stream_${streamKey}`).emit('presentation_state_updated', roomState.presentation);
       }
       roomState.controls = { ...roomState.controls, ...controls };
 
@@ -1580,6 +1817,264 @@ export function setupSocketHandlers(io) {
         io.to(`stream_${streamKey}`).emit('overlay_controls_updated', roomState.controls);
       } catch (error) {
         logger.error('SOCKET_TOGGLE_KILL_LEADER_ERROR', { message: error.message });
+      }
+    });
+
+    // Independent Map Introduction toggle (persists as explicit tournament override)
+    socket.on('toggle_map_intro', async ({ streamKey, enabled }) => {
+      try {
+        const auth = await verifyOperatorAccess(socket, streamKey);
+        if (!auth) return;
+
+        if (auth.permissions && !auth.permissions.can_manage_overlay) {
+          socket.emit('permission_denied', {
+            code: 'PERMISSION_DENIED',
+            action: 'toggle_map_intro',
+            message: 'You do not have permission to toggle Map Introduction.',
+          });
+          return;
+        }
+
+        const enabledBool = parseBool(enabled, false);
+        await execute('UPDATE tournaments SET map_intro_enabled = ? WHERE id = ?', [
+          enabledBool,
+          auth.tournament.id,
+        ]);
+
+        const roomState = getOrCreateRoomState(streamKey);
+        roomState.controls.mapIntroEnabled = enabledBool;
+
+        io.to(`stream_${streamKey}`).emit('map_intro_toggled', { mapIntroEnabled: enabledBool });
+        io.to(`stream_${streamKey}`).emit('overlay_controls_updated', roomState.controls);
+      } catch (error) {
+        logger.error('SOCKET_TOGGLE_MAP_INTRO_ERROR', { message: error.message });
+      }
+    });
+
+    // Independent Winner Statistics toggle (persists as explicit tournament override)
+    socket.on('toggle_winner_stats', async ({ streamKey, enabled }) => {
+      try {
+        const auth = await verifyOperatorAccess(socket, streamKey);
+        if (!auth) return;
+
+        if (auth.permissions && !auth.permissions.can_manage_overlay) {
+          socket.emit('permission_denied', {
+            code: 'PERMISSION_DENIED',
+            action: 'toggle_winner_stats',
+            message: 'You do not have permission to toggle Winner Statistics.',
+          });
+          return;
+        }
+
+        const enabledBool = parseBool(enabled, false);
+        await execute('UPDATE tournaments SET winner_stats_enabled = ? WHERE id = ?', [
+          enabledBool,
+          auth.tournament.id,
+        ]);
+
+        const roomState = getOrCreateRoomState(streamKey);
+        roomState.controls.winnerStatsEnabled = enabledBool;
+
+        io.to(`stream_${streamKey}`).emit('winner_stats_toggled', { winnerStatsEnabled: enabledBool });
+        io.to(`stream_${streamKey}`).emit('overlay_controls_updated', roomState.controls);
+      } catch (error) {
+        logger.error('SOCKET_TOGGLE_WINNER_STATS_ERROR', { message: error.message });
+      }
+    });
+
+    // Independent Team Elimination Animation toggle (persists as explicit tournament override; scoring/elimination unaffected)
+    socket.on('toggle_team_elim_anim', async ({ streamKey, enabled }) => {
+      try {
+        const auth = await verifyOperatorAccess(socket, streamKey);
+        if (!auth) return;
+
+        if (auth.permissions && !auth.permissions.can_manage_overlay) {
+          socket.emit('permission_denied', {
+            code: 'PERMISSION_DENIED',
+            action: 'toggle_team_elim_anim',
+            message: 'You do not have permission to toggle Team Elimination Animation.',
+          });
+          return;
+        }
+
+        const enabledBool = parseBool(enabled, true);
+        await execute('UPDATE tournaments SET team_elim_anim_enabled = ? WHERE id = ?', [
+          enabledBool,
+          auth.tournament.id,
+        ]);
+
+        const roomState = getOrCreateRoomState(streamKey);
+        roomState.controls.teamElimAnimEnabled = enabledBool;
+
+        io.to(`stream_${streamKey}`).emit('team_elim_anim_toggled', { teamElimAnimEnabled: enabledBool });
+        io.to(`stream_${streamKey}`).emit('overlay_controls_updated', roomState.controls);
+      } catch (error) {
+        logger.error('SOCKET_TOGGLE_TEAM_ELIM_ANIM_ERROR', { message: error.message });
+      }
+    });
+
+    // Manual HUD activation (`SHOW ALL HUD`) - respects disabled widgets & active cinematics
+    socket.on('show_all_hud', async ({ streamKey } = {}) => {
+      try {
+        const auth = await verifyOperatorAccess(socket, streamKey);
+        if (!auth) return;
+
+        if (auth.permissions && !auth.permissions.can_manage_overlay) {
+          socket.emit('permission_denied', {
+            code: 'PERMISSION_DENIED',
+            action: 'show_all_hud',
+            message: 'You do not have permission to show HUD graphics.',
+          });
+          return;
+        }
+
+        const roomState = getOrCreateRoomState(streamKey);
+        if (isAnyCinematicPlayingState(roomState.presentation?.state)) {
+          socket.emit('presentation_state_updated', roomState.presentation);
+          socket.emit('overlay_controls_updated', roomState.controls);
+          return;
+        }
+
+        clearRoomMatchEndingState(streamKey, true);
+        roomState.controls.hideAll = false;
+        roomState.presentation = {
+          state: 'LIVE_HUD',
+          matchNumber: Number(auth.tournament?.current_match_number) || 1,
+          startedAt: null,
+          endsAt: null,
+          durationMs: 0,
+          eventId: null,
+        };
+
+        io.to(`stream_${streamKey}`).emit('overlay_controls_updated', roomState.controls);
+        io.to(`stream_${streamKey}`).emit('presentation_state_updated', roomState.presentation);
+      } catch (error) {
+        logger.error('SOCKET_SHOW_ALL_HUD_ERROR', { message: error.message });
+      }
+    });
+
+    // Explicit `START MATCH` -> validates map, hides HUD, clears obsolete animations, triggers Map Intro (if enabled) -> waits for SHOW ALL HUD
+    socket.on('start_match', async ({ streamKey, clientEventId } = {}) => {
+      try {
+        const auth = await verifyOperatorAccess(socket, streamKey);
+        if (!auth) return;
+
+        if (auth.permissions && !auth.permissions.can_manage_overlay) {
+          socket.emit('permission_denied', {
+            code: 'PERMISSION_DENIED',
+            action: 'start_match',
+            message: 'You do not have permission to start matches.',
+          });
+          return;
+        }
+
+        const enrichedTourney = await attachPresentationMeta(auth.tournament);
+        if (!enrichedTourney) return;
+        if (isTournamentCompleted(enrichedTourney)) {
+          socket.emit('tournament_locked', {
+            code: 'TOURNAMENT_COMPLETED',
+            message: 'Tournament is completed with a confirmed Champion. Reset or reopen to start a match.',
+          });
+          return;
+        }
+
+        const roomState = getOrCreateRoomState(streamKey);
+        const matchNumber = Number(enrichedTourney.current_match_number) || 1;
+
+        if (clientEventId) {
+          if (!roomState.processedStartMatchEvents) roomState.processedStartMatchEvents = new Set();
+          const dedupeKey = `${matchNumber}:${String(clientEventId)}`;
+          if (roomState.processedStartMatchEvents.has(dedupeKey)) return;
+          roomState.processedStartMatchEvents.add(dedupeKey);
+        }
+
+        if (isAnyCinematicPlayingState(roomState.presentation?.state)) {
+          socket.emit('presentation_state_updated', roomState.presentation);
+          socket.emit('overlay_controls_updated', roomState.controls);
+          return;
+        }
+
+        clearRoomEndingTimers(roomState);
+        clearRoomMapIntroTimers(roomState);
+
+        const resolvedMap = resolveMapEntry(enrichedTourney.game_name, enrichedTourney.current_map_name);
+        const geom = getParsedTemplateGeometry(enrichedTourney);
+        const resolvedAnims = resolveTournamentAnimationSettings(enrichedTourney, geom);
+        const mapIntroEnabled =
+          roomState.controls.mapIntroEnabled !== undefined
+            ? Boolean(roomState.controls.mapIntroEnabled)
+            : resolvedAnims.mapIntroEnabled;
+
+        roomState.controls.hideAll = true;
+        const roomName = `stream_${streamKey}`;
+        io.to(roomName).emit('animations_cleared', { reason: 'start_match' });
+        io.to(roomName).emit('overlay_controls_updated', roomState.controls);
+
+        if (!mapIntroEnabled) {
+          roomState.presentation = {
+            state: 'WAITING_FOR_HUD',
+            matchNumber,
+            startedAt: Date.now(),
+            endsAt: null,
+            durationMs: 0,
+            eventId: null,
+          };
+          io.to(roomName).emit('presentation_state_updated', roomState.presentation);
+          return;
+        }
+
+        const rawIntroDur = Number(geom?.mapIntro?.durationMs);
+        const durationMs = Math.max(2000, Math.min(10000, Number.isFinite(rawIntroDur) ? rawIntroDur : 4500));
+        const now = Date.now();
+        const eventId = crypto.randomUUID();
+        const mapIntroPayload = {
+          eventId,
+          matchNumber,
+          mapId: resolvedMap.id,
+          mapName: resolvedMap.name,
+          mapImageUrl: resolvedMap.imageUrl,
+          hasAsset: Boolean(resolvedMap.hasAsset),
+          gameName: enrichedTourney.game_name,
+          tournamentName: enrichedTourney.tournament_name,
+          matchLabel: enrichedTourney.match_label || `GAME ${matchNumber}`,
+          orgLogoUrl: enrichedTourney.org_logo_url || null,
+          startedAt: now,
+          endsAt: now + durationMs,
+          durationMs,
+        };
+
+        roomState.mapIntro = mapIntroPayload;
+        roomState.presentation = {
+          state: 'MAP_INTRO_PLAYING',
+          matchNumber,
+          startedAt: now,
+          endsAt: now + durationMs,
+          durationMs,
+          eventId,
+        };
+
+        io.to(roomName).emit('presentation_state_updated', roomState.presentation);
+        io.to(roomName).emit('map_intro_started', mapIntroPayload);
+
+        roomState.mapIntroTimer = setTimeout(() => {
+          roomState.mapIntroTimer = null;
+          roomState.mapIntro = null;
+          if (roomState.presentation?.state === 'MAP_INTRO_PLAYING' && roomState.presentation?.eventId === eventId) {
+            roomState.controls.hideAll = true;
+            roomState.presentation = {
+              state: 'WAITING_FOR_HUD',
+              matchNumber,
+              startedAt: null,
+              endsAt: null,
+              durationMs: 0,
+              eventId: null,
+            };
+            io.to(roomName).emit('overlay_controls_updated', roomState.controls);
+            io.to(roomName).emit('presentation_state_updated', roomState.presentation);
+          }
+        }, durationMs + 60);
+      } catch (error) {
+        logger.error('SOCKET_START_MATCH_ERROR', { message: error.message });
       }
     });
 
@@ -1793,7 +2288,8 @@ export function setupSocketHandlers(io) {
           return;
         }
 
-        const serializedTourney = serializeTournamentMeta(txResult.tournament);
+        const enrichedTourney = await attachPresentationMeta(txResult.tournament);
+        const serializedTourney = serializeTournamentMeta(enrichedTourney);
         const roomName = `stream_${streamKey}`;
 
         io.to(roomName).emit('match_state_updated', {
@@ -1812,9 +2308,10 @@ export function setupSocketHandlers(io) {
         if (txResult.winnerPayload) {
           const wp = {
             ...txResult.winnerPayload,
+            winnerStatsEventId: txResult.winnerPayload.eventId || crypto.randomUUID(),
             triggeredByFinalElimination: false,
           };
-          scheduleRoomMatchEndingState(io, streamKey, txResult.tournament, wp, false);
+          scheduleRoomMatchEndingState(io, streamKey, enrichedTourney, wp, false);
           io.to(roomName).emit('match_champion_reveal', wp);
 
           if (wp.isTournamentChampion) {

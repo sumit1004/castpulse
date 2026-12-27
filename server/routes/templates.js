@@ -92,6 +92,64 @@ const DEFAULT_LAYOUT_GEOMETRY = {
     textSize: 22,
     durationMs: 4000,
   },
+  newKillLeader: {
+    visible: true,
+    x: 960,
+    y: 84,
+    anchor: 'top-center',
+    width: 440,
+    height: 84,
+    scale: 1.0,
+    logoSize: 52,
+    fontSize: 24,
+    textColor: '#ffffff',
+    bgColor: '#0e1018',
+    bgOpacity: 0.94,
+    accentColor: '#facc15',
+    durationMs: 2500,
+  },
+  mapIntro: {
+    enabled: true,
+    bgColor: '#090b12',
+    accentColor: '#facc15',
+    durationMs: 4500,
+    entranceStyle: 'cinematic-zoom',
+    mapImageWidth: 880,
+    mapImageHeight: 560,
+    mapImageX: 960,
+    mapImageY: 455,
+    mapNameX: 960,
+    mapNameY: 830,
+    mapNameFontSize: 74,
+    mapNameColor: '#ffffff',
+    showMatchNumber: true,
+    matchNumberFontSize: 26,
+    matchNumberColor: '#facc15',
+    showGameName: true,
+    showLogo: true,
+  },
+  winnerStats: {
+    enabled: true,
+    x: 960,
+    y: 540,
+    anchor: 'center',
+    width: 920,
+    scale: 1.0,
+    showPhoto: true,
+    photoWidth: 760,
+    photoHeight: 340,
+    showLogo: true,
+    logoSize: 76,
+    teamNameFontSize: 44,
+    teamNameColor: '#ffffff',
+    killFontSize: 64,
+    showPlacement: true,
+    showPlacementPoints: true,
+    showMatchPoints: true,
+    bgColor: '#090b12',
+    accentColor: '#facc15',
+    durationMs: 5000,
+  },
 };
 
 const safeJsonParse = (str, fallback) => {
@@ -115,6 +173,22 @@ const mergeLayoutGeometry = (parsed) => {
       : rawLb.rowSize === 'large'
       ? 38
       : DEFAULT_LAYOUT_GEOMETRY.leaderboard.rowHeight;
+  const resolvedKillLeader = src.newKillLeader
+    ? { ...DEFAULT_LAYOUT_GEOMETRY.newKillLeader, ...src.newKillLeader }
+    : src.killMilestone
+      ? {
+          ...DEFAULT_LAYOUT_GEOMETRY.newKillLeader,
+          visible: src.killMilestone.visible !== undefined ? Boolean(src.killMilestone.visible) : true,
+          x: src.killMilestone.x ?? DEFAULT_LAYOUT_GEOMETRY.newKillLeader.x,
+          y: src.killMilestone.y ?? DEFAULT_LAYOUT_GEOMETRY.newKillLeader.y,
+          anchor: src.killMilestone.anchor || DEFAULT_LAYOUT_GEOMETRY.newKillLeader.anchor,
+          scale: src.killMilestone.scale ?? 1.0,
+          logoSize: Math.min(96, Number(src.killMilestone.logoSize) || DEFAULT_LAYOUT_GEOMETRY.newKillLeader.logoSize),
+          bgColor: src.killMilestone.bgColor || DEFAULT_LAYOUT_GEOMETRY.newKillLeader.bgColor,
+          accentColor: src.killMilestone.accentColor || DEFAULT_LAYOUT_GEOMETRY.newKillLeader.accentColor,
+        }
+      : { ...DEFAULT_LAYOUT_GEOMETRY.newKillLeader };
+
   return {
     ...DEFAULT_LAYOUT_GEOMETRY,
     ...src,
@@ -128,6 +202,18 @@ const mergeLayoutGeometry = (parsed) => {
     tournamentPill: { ...DEFAULT_LAYOUT_GEOMETRY.tournamentPill, ...(src.tournamentPill || {}) },
     telemetryBar: { ...DEFAULT_LAYOUT_GEOMETRY.telemetryBar, ...(src.telemetryBar || {}) },
     eliminationBanner: { ...DEFAULT_LAYOUT_GEOMETRY.eliminationBanner, ...(src.eliminationBanner || {}) },
+    newKillLeader: resolvedKillLeader,
+    // Legacy templates saved before mapIntro/winnerStats default to disabled until explicitly configured
+    mapIntro: {
+      ...DEFAULT_LAYOUT_GEOMETRY.mapIntro,
+      enabled: false,
+      ...(src.mapIntro || {}),
+    },
+    winnerStats: {
+      ...DEFAULT_LAYOUT_GEOMETRY.winnerStats,
+      enabled: false,
+      ...(src.winnerStats || {}),
+    },
   };
 };
 

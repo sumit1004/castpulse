@@ -8,16 +8,12 @@ import {
   validateAssetFile,
   normalizeTeamWords,
 } from '../utils/bulkTeamImport';
+import { getMapsForGame, resolveMapEntry } from '../utils/mapCatalog';
 import CrownIcon from './CrownIcon';
 import './TournamentFormModal.css';
 
 const BGMI_DEFAULT_POINTS = [10, 6, 5, 4, 3, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0];
 const FF_DEFAULT_POINTS = [12, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 0];
-
-const GAME_MAPS = {
-  BGMI: ['Erangel', 'Miramar', 'Sanhok', 'Vikendi'],
-  'Free Fire': ['Bermuda', 'Purgatory', 'Kalahari', 'Alpine', 'Nexterra'],
-};
 
 const LOBBY_PRESETS = [12, 16, 20, 24, 32];
 
@@ -182,7 +178,7 @@ const TournamentFormModal = ({
             total_teams: count,
             kill_point_value: Number.isFinite(Number(t.kill_point_value)) ? Number(t.kill_point_value) : 1,
             current_match_number: Number(t.current_match_number) || 1,
-            current_map_name: t.current_map_name || (t.game_name === 'Free Fire' ? 'Bermuda' : 'Erangel'),
+            current_map_name: resolveMapEntry(t.game_name || 'BGMI', t.current_map_name).name,
             match_label: t.match_label || `GAME ${t.current_match_number || 1}`,
             stage_label: t.stage_label || 'GRAND FINALS',
             placement_points: paddedPts,
@@ -325,7 +321,7 @@ const TournamentFormModal = ({
     const isFF = gameName === 'Free Fire';
     const defaultTotal = isFF ? 12 : 16;
     const defaultPts = isFF ? [...FF_DEFAULT_POINTS] : [...BGMI_DEFAULT_POINTS];
-    const defaultMap = (GAME_MAPS[gameName] || GAME_MAPS.BGMI)[0];
+    const defaultMap = getMapsForGame(gameName)[0]?.name || (isFF ? 'Bermuda' : 'Erangel');
 
     setFormData((prev) => ({
       ...prev,
@@ -905,7 +901,11 @@ const TournamentFormModal = ({
     return { key: 'missing-image', label: 'Missing Image', cls: 'is-partial' };
   };
 
-  const mapOptions = GAME_MAPS[formData.game_name] || GAME_MAPS.BGMI;
+  const catalogMaps = getMapsForGame(formData.game_name);
+  const selectedMapEntry = resolveMapEntry(formData.game_name, formData.current_map_name);
+  const mapEntriesForSelect = selectedMapEntry.isLegacyCustom
+    ? [...catalogMaps, selectedMapEntry]
+    : catalogMaps;
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -1076,12 +1076,12 @@ const TournamentFormModal = ({
                     <div className="input-group">
                       <label className="input-label">{isEdit ? 'Current Map Name' : 'Starting Map Name'}</label>
                       <select
-                        value={mapOptions.includes(formData.current_map_name) ? formData.current_map_name : mapOptions[0]}
+                        value={selectedMapEntry.name}
                         onChange={(e) => setFormData((p) => ({ ...p, current_map_name: e.target.value }))}
                         className="input-field"
                       >
-                        {mapOptions.map((m) => (
-                          <option key={m} value={m}>{m}</option>
+                        {mapEntriesForSelect.map((m) => (
+                          <option key={m.id} value={m.name}>{m.name}</option>
                         ))}
                       </select>
                     </div>
@@ -1110,6 +1110,36 @@ const TournamentFormModal = ({
                         </div>
                       </>
                     )}
+                  </div>
+
+                  {/* Visual Map Thumbnail Catalog Selector */}
+                  <div>
+                    <label className="input-label" style={{ display: 'block', marginBottom: 6 }}>
+                      {formData.game_name} Map Catalog ({catalogMaps.length} Maps)
+                    </label>
+                    <div className="tfm-map-catalog-grid">
+                      {catalogMaps.map((m) => {
+                        const isSelected = selectedMapEntry.id === m.id || selectedMapEntry.name.toLowerCase() === m.name.toLowerCase();
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => setFormData((p) => ({ ...p, current_map_name: m.name }))}
+                            className={`tfm-map-card ${isSelected ? 'is-selected' : ''}`}
+                            title={m.hasAsset ? `${m.name} (${m.game})` : `${m.name} (Map-name fallback — image asset not supplied)`}
+                          >
+                            <div className="tfm-map-thumb">
+                              {m.imageUrl ? (
+                                <img src={m.imageUrl} alt={m.name} loading="lazy" />
+                              ) : (
+                                <span className="tfm-map-fallback-badge">{m.name.slice(0, 3).toUpperCase()}</span>
+                              )}
+                            </div>
+                            <span className="tfm-map-card-name">{m.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   {/* Placement Points Matrix */}

@@ -1817,3 +1817,480 @@
   white-space: normal;
   word-break: normal;
 }
+
+/* ==========================================================================
+   11. Full-Screen Cinematic Map Introduction (0-4500ms default)
+   ========================================================================== */
+.ov-map-intro-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 640;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ov-map-intro-stage.is-animated {
+  animation: ovMiBackdropSeq var(--mi-duration, 4500ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes ovMiBackdropSeq {
+  0% {
+    opacity: 0;
+  }
+  9% {
+    opacity: 1;
+  }
+  89% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.ov-mi-backdrop-glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 42%, rgba(250, 204, 21, 0.12) 0%, transparent 62%);
+  pointer-events: none;
+}
+
+.ov-mi-top-hairline {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent 5%, var(--mi-accent, #facc15) 50%, transparent 95%);
+}
+
+.ov-mi-brand-bar {
+  position: absolute;
+  top: 34px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 18px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.ov-mi-brand-logo {
+  height: 32px;
+  width: auto;
+  max-width: 110px;
+  object-fit: contain;
+}
+
+.ov-mi-brand-game {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  color: rgba(255, 255, 255, 0.88);
+  text-transform: uppercase;
+}
+
+.ov-mi-map-frame {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+}
+
+.ov-map-intro-stage.is-animated.style-cinematic-zoom .ov-mi-map-frame {
+  animation: ovMiMapZoomReveal var(--mi-duration, 4500ms) cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.ov-map-intro-stage.is-animated.style-fade-slide .ov-mi-map-frame {
+  animation: ovMiMapFadeSlide var(--mi-duration, 4500ms) cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.ov-map-intro-stage.is-animated.style-tactical-reveal .ov-mi-map-frame {
+  animation: ovMiMapTactical var(--mi-duration, 4500ms) cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes ovMiMapZoomReveal {
+  0%,
+  8% {
+    opacity: 0;
+    clip-path: inset(8% 8% 8% 8%);
+    transform: translate(-50%, -50%) scale(0.93);
+  }
+  27%,
+  88% {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.98);
+  }
+}
+
+@keyframes ovMiMapFadeSlide {
+  0%,
+  8% {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 20px));
+  }
+  27%,
+  88% {
+    opacity: 1;
+    transform: translate(-50%, -50%);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% - 14px));
+  }
+}
+
+@keyframes ovMiMapTactical {
+  0%,
+  8% {
+    opacity: 0;
+    clip-path: inset(0 50% 0 50%);
+    transform: translate(-50%, -50%) scale(0.97);
+  }
+  27%,
+  88% {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.97);
+  }
+}
+
+.ov-mi-map-img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  display: block;
+  border-radius: 12px;
+  border: 1px solid rgba(250, 204, 21, 0.36);
+  box-shadow: 0 26px 70px rgba(0, 0, 0, 0.85), 0 0 36px rgba(250, 204, 21, 0.14);
+}
+
+.ov-mi-map-fallback {
+  width: 68%;
+  height: 76%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(250, 204, 21, 0.4);
+  background: linear-gradient(135deg, rgba(17, 24, 39, 0.9) 0%, rgba(10, 12, 20, 0.96) 100%);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.78);
+}
+
+.ov-mi-fallback-tag {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  color: var(--mi-accent, #facc15);
+}
+
+.ov-mi-fallback-title {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 62px;
+  font-weight: 900;
+  letter-spacing: 6px;
+  color: #ffffff;
+}
+
+.ov-mi-fallback-sub {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.ov-mi-title-block {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  width: 1100px;
+}
+
+.ov-map-intro-stage.is-animated .ov-mi-title-block {
+  animation: ovMiTextSeq var(--mi-duration, 4500ms) cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes ovMiTextSeq {
+  0%,
+  26% {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 18px));
+  }
+  40%,
+  88% {
+    opacity: 1;
+    transform: translate(-50%, -50%);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% - 10px));
+  }
+}
+
+.ov-mi-match-label {
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 800;
+  letter-spacing: 5px;
+  text-transform: uppercase;
+}
+
+.ov-mi-map-name {
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 900;
+  line-height: 0.96;
+  letter-spacing: 7px;
+  text-transform: uppercase;
+  text-shadow: 0 10px 30px rgba(0, 0, 0, 0.85);
+}
+
+.ov-mi-accent-rule {
+  width: 180px;
+  height: 3px;
+  margin-top: 6px;
+  background: linear-gradient(90deg, transparent 0%, var(--mi-accent, #facc15) 50%, transparent 100%);
+}
+
+/* ==========================================================================
+   12. Full-Screen Post-Match Winning Team Statistics (0-5000ms default)
+   ========================================================================== */
+.ov-winner-stats-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 655;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ov-winner-stats-stage.is-animated {
+  animation: ovWsBackdropSeq var(--ws-duration, 5000ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes ovWsBackdropSeq {
+  0% {
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  90% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.ov-ws-card {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding: 26px 30px;
+  border-radius: 14px;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  background: linear-gradient(180deg, rgba(16, 20, 32, 0.94) 0%, rgba(9, 11, 18, 0.98) 100%);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.88), 0 0 42px rgba(250, 204, 21, 0.14);
+}
+
+.ov-ws-photo-zone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ov-winner-stats-stage.is-animated .ov-ws-photo-zone {
+  animation: ovWsPhotoSeq var(--ws-duration, 5000ms) cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes ovWsPhotoSeq {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+  12%,
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ov-ws-photo {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  display: block;
+}
+
+.ov-ws-identity-strip {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 14px 20px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.ov-winner-stats-stage.is-animated .ov-ws-identity-strip {
+  animation: ovWsIdentitySeq var(--ws-duration, 5000ms) cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes ovWsIdentitySeq {
+  0%,
+  10% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  22%,
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ov-ws-logo-box {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.ov-ws-logo {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.ov-ws-logo-monogram {
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 900;
+  font-size: 24px;
+  color: var(--ws-accent, #facc15);
+}
+
+.ov-ws-identity-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.ov-ws-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 2.5px;
+  color: var(--ws-accent, #facc15);
+  text-transform: uppercase;
+}
+
+.ov-ws-team-name {
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+}
+
+.ov-ws-stats-grid {
+  width: 100%;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 14px;
+}
+
+.ov-winner-stats-stage.is-animated .ov-ws-stats-grid {
+  animation: ovWsStatsSeq var(--ws-duration, 5000ms) cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes ovWsStatsSeq {
+  0%,
+  20% {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  32%,
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ov-ws-stat-box {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.ov-ws-stat-box.is-primary {
+  background: rgba(250, 204, 21, 0.09);
+  border-color: rgba(250, 204, 21, 0.48);
+}
+
+.ov-ws-stat-box.is-accent {
+  border-color: rgba(250, 204, 21, 0.35);
+}
+
+.ov-ws-stat-lbl {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.8px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.ov-ws-stat-val {
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 900;
+  line-height: 1;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}

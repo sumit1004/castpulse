@@ -30,8 +30,31 @@ import {
   clearMatchPredictionCache,
   trainAndEvaluatePredictionModel,
 } from '../utils/winPredictor.js';
+import { GAME_MAP_CATALOG, resolveMapEntry } from '../utils/mapCatalog.js';
 
 const router = express.Router();
+
+async function fetchTournamentWithLayout(id, userId = null) {
+  const sql = userId
+    ? `SELECT t.*, tm.template_name, tm.leaderboard_position, tm.top4_position, tm.sponsor_position,
+              tm.show_rank, tm.show_logo, tm.show_alive_dots, tm.show_kills, tm.show_total_pts,
+              tm.accent_color, tm.bg_opacity, tm.sponsor_logos_json, tm.layout_geometry_json
+       FROM tournaments t
+       LEFT JOIN templates tm ON t.template_id = tm.id
+       WHERE t.id = ? AND t.user_id = ?`
+    : `SELECT t.*, tm.template_name, tm.leaderboard_position, tm.top4_position, tm.sponsor_position,
+              tm.show_rank, tm.show_logo, tm.show_alive_dots, tm.show_kills, tm.show_total_pts,
+              tm.accent_color, tm.bg_opacity, tm.sponsor_logos_json, tm.layout_geometry_json
+       FROM tournaments t
+       LEFT JOIN templates tm ON t.template_id = tm.id
+       WHERE t.id = ?`;
+  return queryOne(sql, userId ? [id, userId] : [id]);
+}
+
+// Shared validated map catalog endpoint (contains supplied BGMI & Free Fire maps + availability flags)
+router.get('/maps/catalog', (req, res) => {
+  res.json({ catalog: GAME_MAP_CATALOG });
+});
 
 function normalizeGameName(raw) {
   if (raw === 'Free Fire MAX' || raw === 'Free Fire') return 'Free Fire';
@@ -201,15 +224,7 @@ router.get('/:id', authenticateToken, async (req, res) => {
     if (!id) return res.status(400).json({ error: 'Invalid tournament ID' });
 
     const ownerId = req.effectiveOrgOwnerId || req.user.id;
-    const tournament = await queryOne(
-      `SELECT t.*, tm.template_name, tm.leaderboard_position, tm.top4_position, tm.sponsor_position,
-              tm.show_rank, tm.show_logo, tm.show_alive_dots, tm.show_kills, tm.show_total_pts,
-              tm.accent_color, tm.bg_opacity, tm.sponsor_logos_json
-       FROM tournaments t
-       LEFT JOIN templates tm ON t.template_id = tm.id
-       WHERE t.id = ? AND t.user_id = ?`,
-      [id, ownerId]
-    );
+    const tournament = await fetchTournamentWithLayout(id, ownerId);
 
     if (!tournament) {
       return res.status(404).json({ error: 'Tournament not found' });
@@ -327,9 +342,11 @@ router.post(
 
       const streamKey = crypto.randomBytes(16).toString('hex');
       const startMatchNum = Math.max(1, parseInt(current_match_number, 10) || 1);
-      const mapName = String(current_map_name || (normalizedGame === 'Free Fire' ? 'Bermuda' : 'Erangel'))
-        .trim()
-        .slice(0, 80);
+      const resolvedMap = resolveMapEntry(
+        normalizedGame,
+        String(current_map_name || (normalizedGame === 'Free Fire' ? 'Bermuda' : 'Erangel')).trim().slice(0, 80)
+      );
+      const mapName = resolvedMap.name;
       const initialMatchLabel = String(match_label || `GAME ${startMatchNum}`).trim().slice(0, 80);
       const cleanStageLabel = String(stage_label || 'GRAND FINALS').trim().slice(0, 80);
       const cleanTourneyName = String(tournament_name).trim().slice(0, 200);
@@ -400,7 +417,7 @@ router.post(
         }
       }
 
-      const tournament = await queryOne('SELECT * FROM tournaments WHERE id = ?', [tournamentId]);
+      const tournament = await fetchTournamentWithLayout(tournamentId);
       const teams = await computeTournamentStandings(tournament);
 
       res.status(201).json({
@@ -586,10 +603,11 @@ const handleUpdateTournament = async (req, res) => {
         nextCrTarget = crCheck.target;
       }
 
-      const nextMapName =
+      const rawMapInput =
         req.body.current_map_name !== undefined
           ? String(req.body.current_map_name).trim().slice(0, 80) || lockedTourney.current_map_name
           : lockedTourney.current_map_name;
+      const nextMapName = resolveMapEntry(nextGameName, rawMapInput).name;
       const nextMatchLabel =
         req.body.match_label !== undefined
           ? String(req.body.match_label).trim().slice(0, 80) || lockedTourney.match_label
@@ -748,7 +766,7 @@ const handleUpdateTournament = async (req, res) => {
       }
     }
 
-    const updatedTournament = await queryOne('SELECT * FROM tournaments WHERE id = ?', [id]);
+    const updatedTournament = await fetchTournamentWithLayout(id);
     const serializedTourney = serializeTournamentMeta(updatedTournament);
     const teams = await computeTournamentStandings(updatedTournament);
     const overallStandings = await computeOverallStandings(updatedTournament);
@@ -872,9 +890,13 @@ router.post('/:id/next-match', authenticateToken, async (req, res) => {
 
     const curMatch = Number(tournament.current_match_number) || 1;
     const nextMatchNum = Math.max(1, parseInt(req.body?.next_match_number, 10) || curMatch + 1);
-    const nextMapName = String(req.body?.map_name || tournament.current_map_name || 'Erangel')
+    const rawNextMap = String(
+      req.body?.map_name || tournament.current_map_name || (tournament.game_name === 'Free Fire' ? 'Bermuda' : 'Erangel')
+    )
       .trim()
       .slice(0, 80);
+    const nextMapEntry = resolveMapEntry(tournament.game_name, rawNextMap);
+    const nextMapName = nextMapEntry.name;
     const nextMatchLabel = `GAME ${nextMatchNum}`;
 
     const placementPoints = JSON.parse(tournament.placement_points_json || '[]');
@@ -961,13 +983,14 @@ router.post('/:id/next-match', authenticateToken, async (req, res) => {
     clearMatchPredictionCache(tournament.id, curMatch);
     const roomState = clearRoomMatchEndingState(tournament.stream_key, true);
 
-    const updatedTournament = await queryOne('SELECT * FROM tournaments WHERE id = ?', [tournament.id]);
+    const updatedTournament = await fetchTournamentWithLayout(tournament.id);
     const serializedTourney = serializeTournamentMeta(updatedTournament);
     const teams = await computeTournamentStandings(updatedTournament);
     const overallStandings = await computeOverallStandings(updatedTournament);
 
     const roomName = `stream_${tournament.stream_key}`;
     io.to(roomName).emit('animations_cleared', { reason: 'next_match' });
+    io.to(roomName).emit('presentation_state_updated', roomState.presentation);
     io.to(roomName).emit('overlay_controls_updated', roomState.controls);
     io.to(roomName).emit('match_state', { teams, tournament: serializedTourney });
     io.to(roomName).emit('match_state_updated', { teams, tournament: serializedTourney });
@@ -1220,7 +1243,7 @@ router.post('/:id/reset-points', authenticateToken, requireOrganizerOrAdmin, asy
     clearMatchPredictionCache(id);
     const roomState = clearRoomMatchEndingState(existing.stream_key, true);
 
-    const updatedTournament = await queryOne('SELECT * FROM tournaments WHERE id = ?', [id]);
+    const updatedTournament = await fetchTournamentWithLayout(id);
     const serializedTourney = serializeTournamentMeta(updatedTournament);
     const teams = await computeTournamentStandings(updatedTournament);
     const overallStandings = await computeOverallStandings(updatedTournament);
@@ -1228,6 +1251,7 @@ router.post('/:id/reset-points', authenticateToken, requireOrganizerOrAdmin, asy
 
     const roomName = `stream_${updatedTournament.stream_key}`;
     io.to(roomName).emit('animations_cleared', { reason: 'points_reset' });
+    io.to(roomName).emit('presentation_state_updated', roomState.presentation);
     io.to(roomName).emit('overlay_controls_updated', roomState.controls);
     io.to(roomName).emit('tournament_points_reset', {
       tournament: {
@@ -1298,7 +1322,7 @@ router.post('/:id/reopen', authenticateToken, requireOrganizerOrAdmin, async (re
       [id, req.user.id]
     );
 
-    const updatedTournament = await queryOne('SELECT * FROM tournaments WHERE id = ?', [id]);
+    const updatedTournament = await fetchTournamentWithLayout(id);
     const serializedTourney = serializeTournamentMeta(updatedTournament);
     const teams = await computeTournamentStandings(updatedTournament);
     const overallStandings = await computeOverallStandings(updatedTournament);
@@ -1306,6 +1330,7 @@ router.post('/:id/reopen', authenticateToken, requireOrganizerOrAdmin, async (re
     const roomState = clearRoomMatchEndingState(updatedTournament.stream_key, true);
     const roomName = `stream_${updatedTournament.stream_key}`;
     io.to(roomName).emit('animations_cleared', { reason: 'reopen' });
+    io.to(roomName).emit('presentation_state_updated', roomState.presentation);
     io.to(roomName).emit('overlay_controls_updated', roomState.controls);
     io.to(roomName).emit('match_updated', {
       tournament: serializedTourney,
@@ -1400,6 +1425,114 @@ router.patch('/:id/kill-leader', authenticateToken, async (req, res) => {
   } catch (error) {
     logger.error('TOGGLE_KILL_LEADER_ERROR', { message: error.message });
     res.status(500).json({ error: 'Failed to update New Kill Leader setting' });
+  }
+});
+
+// Persist Map Introduction Toggle via REST (explicit tournament override)
+router.patch('/:id/map-intro', authenticateToken, async (req, res) => {
+  try {
+    const id = toPositiveInt(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid tournament ID' });
+
+    if (req.user.role === 'crew_member' && !req.user.permissions?.can_manage_overlay) {
+      return res.status(403).json({ error: 'Permission denied: can_manage_overlay required' });
+    }
+
+    const ownerId = req.effectiveOrgOwnerId || req.user.id;
+    const tournament = await queryOne(
+      'SELECT * FROM tournaments WHERE id = ? AND user_id = ?',
+      [id, ownerId]
+    );
+    if (!tournament) {
+      return res.status(404).json({ error: 'Tournament not found' });
+    }
+
+    const enabled = parseBool(req.body?.enabled, false);
+    await execute('UPDATE tournaments SET map_intro_enabled = ? WHERE id = ?', [enabled, id]);
+
+    const roomState = getOrCreateRoomState(tournament.stream_key);
+    roomState.controls.mapIntroEnabled = enabled;
+
+    const roomName = `stream_${tournament.stream_key}`;
+    io.to(roomName).emit('map_intro_toggled', { mapIntroEnabled: enabled });
+    io.to(roomName).emit('overlay_controls_updated', roomState.controls);
+
+    res.json({ success: true, map_intro_enabled: enabled });
+  } catch (error) {
+    logger.error('TOGGLE_MAP_INTRO_ERROR', { message: error.message });
+    res.status(500).json({ error: 'Failed to update Map Introduction setting' });
+  }
+});
+
+// Persist Winner Statistics Toggle via REST (explicit tournament override)
+router.patch('/:id/winner-stats', authenticateToken, async (req, res) => {
+  try {
+    const id = toPositiveInt(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid tournament ID' });
+
+    if (req.user.role === 'crew_member' && !req.user.permissions?.can_manage_overlay) {
+      return res.status(403).json({ error: 'Permission denied: can_manage_overlay required' });
+    }
+
+    const ownerId = req.effectiveOrgOwnerId || req.user.id;
+    const tournament = await queryOne(
+      'SELECT * FROM tournaments WHERE id = ? AND user_id = ?',
+      [id, ownerId]
+    );
+    if (!tournament) {
+      return res.status(404).json({ error: 'Tournament not found' });
+    }
+
+    const enabled = parseBool(req.body?.enabled, false);
+    await execute('UPDATE tournaments SET winner_stats_enabled = ? WHERE id = ?', [enabled, id]);
+
+    const roomState = getOrCreateRoomState(tournament.stream_key);
+    roomState.controls.winnerStatsEnabled = enabled;
+
+    const roomName = `stream_${tournament.stream_key}`;
+    io.to(roomName).emit('winner_stats_toggled', { winnerStatsEnabled: enabled });
+    io.to(roomName).emit('overlay_controls_updated', roomState.controls);
+
+    res.json({ success: true, winner_stats_enabled: enabled });
+  } catch (error) {
+    logger.error('TOGGLE_WINNER_STATS_ERROR', { message: error.message });
+    res.status(500).json({ error: 'Failed to update Winner Statistics setting' });
+  }
+});
+
+// Persist Team Elimination Animation Toggle via REST (explicit tournament override; scoring/elimination unaffected)
+router.patch('/:id/team-elim-anim', authenticateToken, async (req, res) => {
+  try {
+    const id = toPositiveInt(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid tournament ID' });
+
+    if (req.user.role === 'crew_member' && !req.user.permissions?.can_manage_overlay) {
+      return res.status(403).json({ error: 'Permission denied: can_manage_overlay required' });
+    }
+
+    const ownerId = req.effectiveOrgOwnerId || req.user.id;
+    const tournament = await queryOne(
+      'SELECT * FROM tournaments WHERE id = ? AND user_id = ?',
+      [id, ownerId]
+    );
+    if (!tournament) {
+      return res.status(404).json({ error: 'Tournament not found' });
+    }
+
+    const enabled = parseBool(req.body?.enabled, true);
+    await execute('UPDATE tournaments SET team_elim_anim_enabled = ? WHERE id = ?', [enabled, id]);
+
+    const roomState = getOrCreateRoomState(tournament.stream_key);
+    roomState.controls.teamElimAnimEnabled = enabled;
+
+    const roomName = `stream_${tournament.stream_key}`;
+    io.to(roomName).emit('team_elim_anim_toggled', { teamElimAnimEnabled: enabled });
+    io.to(roomName).emit('overlay_controls_updated', roomState.controls);
+
+    res.json({ success: true, team_elim_anim_enabled: enabled });
+  } catch (error) {
+    logger.error('TOGGLE_TEAM_ELIM_ANIM_ERROR', { message: error.message });
+    res.status(500).json({ error: 'Failed to update Team Elimination Animation setting' });
   }
 });
 

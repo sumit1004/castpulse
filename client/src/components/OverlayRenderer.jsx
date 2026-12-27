@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { getMediaUrl, resolveAssetUrl } from '../utils/mediaUrl';
 import { resolveTeamTag } from '../utils/teamTag';
+import { resolveMapEntry } from '../utils/mapCatalog';
 import {
   countTeamHealth,
   buildSyncedPlayerPatch,
@@ -104,7 +105,67 @@ export const DEFAULT_LAYOUT_GEOMETRY = {
     accentColor: '#facc15',
     durationMs: 2500,
   },
+  mapIntro: {
+    enabled: true,
+    bgColor: '#090b12',
+    accentColor: '#facc15',
+    durationMs: 4500,
+    entranceStyle: 'cinematic-zoom',
+    mapImageWidth: 880,
+    mapImageHeight: 560,
+    mapImageX: 960,
+    mapImageY: 455,
+    mapNameX: 960,
+    mapNameY: 830,
+    mapNameFontSize: 74,
+    mapNameColor: '#ffffff',
+    showMatchNumber: true,
+    matchNumberFontSize: 26,
+    matchNumberColor: '#facc15',
+    showGameName: true,
+    showLogo: true,
+  },
+  winnerStats: {
+    enabled: true,
+    x: 960,
+    y: 540,
+    anchor: 'center',
+    width: 920,
+    scale: 1.0,
+    showPhoto: true,
+    photoWidth: 760,
+    photoHeight: 340,
+    showLogo: true,
+    logoSize: 76,
+    teamNameFontSize: 44,
+    teamNameColor: '#ffffff',
+    killFontSize: 64,
+    showPlacement: true,
+    showPlacementPoints: true,
+    showMatchPoints: true,
+    bgColor: '#090b12',
+    accentColor: '#facc15',
+    durationMs: 5000,
+  },
 };
+
+export function resolveMapIntroGeometry(layoutGeometry, defaultEnabledForLegacy = false) {
+  const defaults = DEFAULT_LAYOUT_GEOMETRY.mapIntro;
+  const saved = layoutGeometry?.mapIntro;
+  if (saved && typeof saved === 'object') {
+    return { ...defaults, ...saved };
+  }
+  return { ...defaults, enabled: Boolean(defaultEnabledForLegacy) };
+}
+
+export function resolveWinnerStatsGeometry(layoutGeometry, defaultEnabledForLegacy = false) {
+  const defaults = DEFAULT_LAYOUT_GEOMETRY.winnerStats;
+  const saved = layoutGeometry?.winnerStats;
+  if (saved && typeof saved === 'object') {
+    return { ...defaults, ...saved };
+  }
+  return { ...defaults, enabled: Boolean(defaultEnabledForLegacy) };
+}
 
 /**
  * Resolves New Kill Leader geometry with backward compatibility for legacy saved
@@ -205,7 +266,7 @@ function formatGameNumberLabel(tournament, matchLabel) {
 
 function resolveMapNameLabel(tournament) {
   if (tournament?.current_map_name && String(tournament.current_map_name).trim()) {
-    return String(tournament.current_map_name).trim().toUpperCase();
+    return resolveMapEntry(tournament?.game_name, tournament.current_map_name).name.toUpperCase();
   }
   return tournament?.game_name === 'Free Fire' ? 'BERMUDA' : 'ERANGEL';
 }
@@ -291,6 +352,11 @@ export function isElementOutOfBounds(widgetKey, geom, hasExternalCrown = false, 
   } else if (widgetKey === 'matchRibbon') {
     estW = (Number(geom.width) || 260) * scale;
     estH = (Number(geom.height) || 76) * scale;
+  } else if (widgetKey === 'winnerStats') {
+    estW = (Number(geom.width) || 920) * scale;
+    estH = ((geom.showPhoto !== false ? Number(geom.photoHeight) || 340 : 0) + 280) * scale;
+  } else if (widgetKey === 'mapIntro') {
+    return false;
   } else if (widgetKey === 'telemetryBar') {
     estW = 240 * scale;
     estH = 44 * scale;
@@ -319,7 +385,9 @@ const OverlayRenderer = ({
   stageLabel = 'GRAND FINALS',
   eliminationBanner = null,
   newKillLeaderBanner = null,
+  mapIntroBanner = null,
   winnerBanner = null,
+  winnerStatsBanner = null,
   prediction = null,
   showBlackBackdrop = false,
   widgetVisibility = {
@@ -350,6 +418,10 @@ const OverlayRenderer = ({
   isPreviewAnimating = false,
   previewNewKillLeader = null,
   isNewKillLeaderPreviewAnimating = false,
+  previewMapIntro = null,
+  isMapIntroPreviewAnimating = false,
+  previewWinnerStats = null,
+  isWinnerStatsPreviewAnimating = false,
   previewPrediction = null,
   previewLbHidden = false,
 }) => {
@@ -361,6 +433,10 @@ const OverlayRenderer = ({
   const [elimLogoFailed, setElimLogoFailed] = useState(false);
   const [klLogoFailed, setKlLogoFailed] = useState(false);
   const [mrLogoFailed, setMrLogoFailed] = useState(false);
+  const [miImgFailed, setMiImgFailed] = useState(false);
+  const [miLogoFailed, setMiLogoFailed] = useState(false);
+  const [wsImgFailed, setWsImgFailed] = useState(false);
+  const [wsLogoFailed, setWsLogoFailed] = useState(false);
   const [isAnimReady, setIsAnimReady] = useState(false);
   const dragStateRef = useRef(null);
 
@@ -371,6 +447,8 @@ const OverlayRenderer = ({
 
   const activeElimData = eliminationBanner || (editable && !isLiveObs ? previewElimination : null);
   const activeKillLeaderData = newKillLeaderBanner || (editable && !isLiveObs ? previewNewKillLeader : null);
+  const activeMapIntroData = mapIntroBanner || (editable && !isLiveObs ? previewMapIntro : null);
+  const activeWinnerStatsData = winnerStatsBanner || (editable && !isLiveObs ? previewWinnerStats : null);
 
   useEffect(() => {
     setElimImgFailed(false);
@@ -380,6 +458,16 @@ const OverlayRenderer = ({
   useEffect(() => {
     setKlLogoFailed(false);
   }, [activeKillLeaderData?.eventId, activeKillLeaderData?.teamLogoUrl]);
+
+  useEffect(() => {
+    setMiImgFailed(false);
+    setMiLogoFailed(false);
+  }, [activeMapIntroData?.eventId, activeMapIntroData?.mapImageUrl, activeMapIntroData?.orgLogoUrl]);
+
+  useEffect(() => {
+    setWsImgFailed(false);
+    setWsLogoFailed(false);
+  }, [activeWinnerStatsData?.eventId, activeWinnerStatsData?.team_image_url, activeWinnerStatsData?.team_logo_url]);
 
   useEffect(() => {
     setMrLogoFailed(false);
@@ -446,6 +534,8 @@ const OverlayRenderer = ({
       ...(template?.layout_geometry?.eliminationBanner || {}),
     },
     newKillLeader: resolveKillLeaderGeometry(template?.layout_geometry),
+    mapIntro: resolveMapIntroGeometry(template?.layout_geometry),
+    winnerStats: resolveWinnerStatsGeometry(template?.layout_geometry),
   };
 
   const extraElements = Array.isArray(template?.extra_elements) ? template.extra_elements : [];
@@ -1731,6 +1821,309 @@ const OverlayRenderer = ({
             </div>
           </div>
         )}
+
+        {/* 10. Full-Screen Cinematic Map Introduction (Shared Renderer: OBS + ControlPanel + TemplateBuilder) */}
+        {activeMapIntroData && (() => {
+          const miGeom = geometry.mapIntro;
+          const resolvedIntroMap = resolveMapEntry(
+            activeMapIntroData.gameName || tournament?.game_name,
+            activeMapIntroData.mapName || activeMapIntroData.mapId || tournament?.current_map_name
+          );
+          const miImageUrl =
+            activeMapIntroData.mapImageUrl !== undefined
+              ? activeMapIntroData.mapImageUrl
+              : resolvedIntroMap.imageUrl;
+          const miMapName = (activeMapIntroData.mapName || resolvedIntroMap.name || 'ERANGEL').toUpperCase();
+          const miMatchNum = Number(activeMapIntroData.matchNumber || tournament?.current_match_number) || 1;
+          const miGameName = (activeMapIntroData.gameName || tournament?.game_name || 'BGMI').toUpperCase();
+          const miLogoSrc = resolveAssetUrl(
+            activeMapIntroData.orgLogoUrl || organization?.logo_url || tournament?.logo_url || tournament?.org_logo_url
+          );
+          const miBgColor = miGeom.bgColor || '#090b12';
+          const miAccent = miGeom.accentColor || '#facc15';
+          const miDurationMs = Math.max(2000, Math.min(10000, Number(activeMapIntroData.durationMs || miGeom.durationMs) || 4500));
+          const miEntrance = miGeom.entranceStyle || 'cinematic-zoom';
+          const miImgW = Math.max(320, Math.min(1680, Number(miGeom.mapImageWidth) || 880));
+          const miImgH = Math.max(220, Math.min(880, Number(miGeom.mapImageHeight) || 560));
+          const miImgX = Number.isFinite(Number(miGeom.mapImageX)) ? Number(miGeom.mapImageX) : 960;
+          const miImgY = Number.isFinite(Number(miGeom.mapImageY)) ? Number(miGeom.mapImageY) : 455;
+          const miNameX = Number.isFinite(Number(miGeom.mapNameX)) ? Number(miGeom.mapNameX) : 960;
+          const miNameY = Number.isFinite(Number(miGeom.mapNameY)) ? Number(miGeom.mapNameY) : 830;
+          const miNameSize = Math.max(28, Math.min(140, Number(miGeom.mapNameFontSize) || 74));
+          const miNameColor = miGeom.mapNameColor || '#ffffff';
+          const miMatchSize = Math.max(14, Math.min(54, Number(miGeom.matchNumberFontSize) || 26));
+          const miMatchColor = miGeom.matchNumberColor || miAccent;
+          const isAnim = !editable || isMapIntroPreviewAnimating;
+
+          return (
+            <div
+              key={`${activeMapIntroData.eventId || resolvedIntroMap.id}-${isAnim ? 'anim' : 'static'}`}
+              className={`ov-map-intro-stage ${isAnim ? 'is-animated' : 'is-static-preview'} style-${miEntrance}`}
+              style={{
+                '--mi-duration': `${miDurationMs}ms`,
+                '--mi-accent': miAccent,
+                background: `radial-gradient(ellipse at 50% 42%, ${hexToRgba(miBgColor, 0.96, 1.35)} 0%, ${hexToRgba(miBgColor, 0.99, 0.72)} 100%)`,
+              }}
+              role="status"
+              aria-live="polite"
+            >
+              <div className="ov-mi-backdrop-glow" />
+              <div className="ov-mi-top-hairline" />
+
+              {(miGeom.showLogo !== false || miGeom.showGameName !== false) && (
+                <div className="ov-mi-brand-bar">
+                  {miGeom.showLogo !== false && miLogoSrc && !miLogoFailed && (
+                    <img
+                      src={miLogoSrc}
+                      alt="Broadcast Logo"
+                      className="ov-mi-brand-logo"
+                      draggable={false}
+                      onError={() => setMiLogoFailed(true)}
+                    />
+                  )}
+                  {miGeom.showGameName !== false && (
+                    <span className="ov-mi-brand-game">{miGameName}</span>
+                  )}
+                </div>
+              )}
+
+              {/* Map Visual Container — strict object-fit: contain (never cropped or distorted) */}
+              <div
+                className="ov-mi-map-frame"
+                style={{
+                  left: `${miImgX}px`,
+                  top: `${miImgY}px`,
+                  width: `${miImgW}px`,
+                  height: `${miImgH}px`,
+                }}
+              >
+                {miImageUrl && !miImgFailed ? (
+                  <img
+                    src={miImageUrl}
+                    alt={`${resolvedIntroMap.name} Map`}
+                    className="ov-mi-map-img"
+                    draggable={false}
+                    onError={() => setMiImgFailed(true)}
+                  />
+                ) : (
+                  <div className="ov-mi-map-fallback">
+                    <span className="ov-mi-fallback-tag">OFFICIAL ARENA MAP</span>
+                    <span className="ov-mi-fallback-title">{miMapName}</span>
+                    <span className="ov-mi-fallback-sub">{miGameName}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Map Name + Match Number Reveal Block */}
+              <div
+                className="ov-mi-title-block"
+                style={{
+                  left: `${miNameX}px`,
+                  top: `${miNameY}px`,
+                }}
+              >
+                {miGeom.showMatchNumber !== false && (
+                  <div
+                    className="ov-mi-match-label"
+                    style={{
+                      fontSize: `${miMatchSize}px`,
+                      color: miMatchColor,
+                    }}
+                  >
+                    MATCH {String(miMatchNum).padStart(2, '0')}
+                    {miGeom.showGameName !== false ? ` • ${miGameName}` : ''}
+                  </div>
+                )}
+                <div
+                  className="ov-mi-map-name"
+                  style={{
+                    fontSize: `${miNameSize}px`,
+                    color: miNameColor,
+                  }}
+                >
+                  {miMapName}
+                </div>
+                <div className="ov-mi-accent-rule" />
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* 11. Post-Match Winning Team Statistics Presentation (Shared Renderer: OBS + ControlPanel + TemplateBuilder) */}
+        {activeWinnerStatsData && (() => {
+          const wsGeom = geometry.winnerStats;
+          const wsBgColor = wsGeom.bgColor || '#090b12';
+          const wsAccent = wsGeom.accentColor || '#facc15';
+          const wsWidth = Math.max(480, Math.min(1560, Number(wsGeom.width) || 920));
+          const wsScale = Number(wsGeom.scale) || 1;
+          const wsPhotoW = Math.max(240, Math.min(1200, Number(wsGeom.photoWidth) || 760));
+          const wsPhotoH = Math.max(140, Math.min(620, Number(wsGeom.photoHeight) || 340));
+          const wsLogoSize = Math.max(36, Math.min(160, Number(wsGeom.logoSize) || 76));
+          const wsNameFont = Math.max(22, Math.min(82, Number(wsGeom.teamNameFontSize) || 44));
+          const wsNameColor = wsGeom.teamNameColor || '#ffffff';
+          const wsKillFont = Math.max(28, Math.min(110, Number(wsGeom.killFontSize) || 64));
+          const wsDurationMs = Math.max(2000, Math.min(10000, Number(wsGeom.durationMs) || 5000));
+          const wsX = Number.isFinite(Number(wsGeom.x)) ? Number(wsGeom.x) : 960;
+          const wsY = Number.isFinite(Number(wsGeom.y)) ? Number(wsGeom.y) : 540;
+          const wsAnchor = wsGeom.anchor || 'center';
+          const isAnim = !editable || isWinnerStatsPreviewAnimating;
+
+          const hasPhotoToShow = Boolean(
+            wsGeom.showPhoto !== false && activeWinnerStatsData.team_image_url && !wsImgFailed
+          );
+          const teamLogoSrc =
+            wsGeom.showLogo !== false && activeWinnerStatsData.team_logo_url && !wsLogoFailed
+              ? resolveAssetUrl(activeWinnerStatsData.team_logo_url)
+              : null;
+          const teamName = activeWinnerStatsData.team_name || activeWinnerStatsData.team_tag || 'WINNER';
+          const teamTag = (activeWinnerStatsData.team_tag || teamName.slice(0, 4)).toUpperCase();
+          const matchKills = Number(activeWinnerStatsData.matchKills ?? activeWinnerStatsData.kills ?? 0);
+          const matchPlacement = Number(activeWinnerStatsData.placement_rank) || 1;
+          const matchPlacementPts = Number(activeWinnerStatsData.matchPlacementPoints ?? 0);
+          const matchTotalPts = Number(
+            activeWinnerStatsData.matchTotalPoints ?? (matchPlacementPts + matchKills)
+          );
+          const gameIsFF = (activeWinnerStatsData.gameName || tournament?.game_name) === 'Free Fire';
+          const matchNum = Number(activeWinnerStatsData.matchNumber || tournament?.current_match_number) || 1;
+
+          return (
+            <div
+              key={`${activeWinnerStatsData.winnerStatsEventId || activeWinnerStatsData.eventId || 'ws'}-${isAnim ? 'anim' : 'static'}`}
+              className={`ov-winner-stats-stage ${isAnim ? 'is-animated' : 'is-static-preview'} ${hasPhotoToShow ? 'has-photo' : 'is-compact'}`}
+              style={{
+                '--ws-duration': `${wsDurationMs}ms`,
+                '--ws-accent': wsAccent,
+                background: `radial-gradient(ellipse at 50% 45%, ${hexToRgba(wsBgColor, 0.96, 1.3)} 0%, ${hexToRgba(wsBgColor, 0.99, 0.65)} 100%)`,
+              }}
+              role="status"
+              aria-live="polite"
+            >
+              <div
+                className="ov-ws-card"
+                style={{
+                  left: `${wsX}px`,
+                  top: `${wsY}px`,
+                  width: `${wsWidth}px`,
+                  transform: getAnchorTransform(wsAnchor, wsScale, 'center'),
+                  borderColor: hexToRgba(wsAccent, 0.48, 1),
+                }}
+              >
+                {/* Upper Area: Uncropped Complete Team Photograph (omitted cleanly if missing) */}
+                {hasPhotoToShow && (
+                  <div
+                    className="ov-ws-photo-zone"
+                    style={{
+                      width: `${Math.min(wsWidth - 40, wsPhotoW)}px`,
+                      height: `${wsPhotoH}px`,
+                    }}
+                  >
+                    <img
+                      src={resolveAssetUrl(activeWinnerStatsData.team_image_url)}
+                      alt={teamName}
+                      className="ov-ws-photo"
+                      draggable={false}
+                      onError={() => setWsImgFailed(true)}
+                    />
+                  </div>
+                )}
+
+                {/* Middle Strip: Winner Branding, Logo, and Full Team Name */}
+                <div className="ov-ws-identity-strip">
+                  {wsGeom.showLogo !== false && (
+                    <div
+                      className="ov-ws-logo-box"
+                      style={{
+                        width: `${wsLogoSize}px`,
+                        height: `${wsLogoSize}px`,
+                        borderColor: hexToRgba(wsAccent, 0.5, 1),
+                      }}
+                    >
+                      {teamLogoSrc ? (
+                        <img
+                          src={teamLogoSrc}
+                          alt={teamTag}
+                          className="ov-ws-logo"
+                          draggable={false}
+                          onError={() => setWsLogoFailed(true)}
+                        />
+                      ) : (
+                        <span className="ov-ws-logo-monogram">{teamTag.slice(0, 4)}</span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="ov-ws-identity-meta">
+                    <div className="ov-ws-badge">
+                      {activeWinnerStatsData.isTournamentChampion
+                        ? `MATCH ${matchNum} VICTORY • TOURNAMENT CHAMPION`
+                        : gameIsFF
+                          ? `MATCH ${matchNum} • BOOYAH WINNER`
+                          : `MATCH ${matchNum} • CHICKEN DINNER WINNER`}
+                    </div>
+                    <div
+                      className="ov-ws-team-name"
+                      style={{
+                        fontSize: `${wsNameFont}px`,
+                        color: wsNameColor,
+                      }}
+                    >
+                      {teamName}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Lower Area: Confirmed Current-Match Statistics */}
+                <div className="ov-ws-stats-grid">
+                  <div className="ov-ws-stat-box is-primary">
+                    <span className="ov-ws-stat-lbl">MATCH KILLS</span>
+                    <span
+                      className="ov-ws-stat-val"
+                      style={{ fontSize: `${wsKillFont}px` }}
+                    >
+                      {matchKills}
+                    </span>
+                  </div>
+
+                  {wsGeom.showPlacement !== false && (
+                    <div className="ov-ws-stat-box">
+                      <span className="ov-ws-stat-lbl">MATCH PLACEMENT</span>
+                      <span
+                        className="ov-ws-stat-val"
+                        style={{ fontSize: `${Math.max(24, Math.round(wsKillFont * 0.72))}px` }}
+                      >
+                        #{matchPlacement}
+                      </span>
+                    </div>
+                  )}
+
+                  {wsGeom.showPlacementPoints !== false && (
+                    <div className="ov-ws-stat-box">
+                      <span className="ov-ws-stat-lbl">PLACEMENT PTS</span>
+                      <span
+                        className="ov-ws-stat-val"
+                        style={{ fontSize: `${Math.max(24, Math.round(wsKillFont * 0.72))}px` }}
+                      >
+                        {matchPlacementPts}
+                      </span>
+                    </div>
+                  )}
+
+                  {wsGeom.showMatchPoints !== false && (
+                    <div className="ov-ws-stat-box is-accent">
+                      <span className="ov-ws-stat-lbl">MATCH TOTAL PTS</span>
+                      <span
+                        className="ov-ws-stat-val"
+                        style={{ fontSize: `${Math.max(24, Math.round(wsKillFont * 0.78))}px`, color: wsAccent }}
+                      >
+                        {matchTotalPts}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

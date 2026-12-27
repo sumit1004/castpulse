@@ -150,6 +150,26 @@ export const SocketProvider = ({ children }) => {
       notifyListeners('kill_leader_toggled', data);
     });
 
+    newSocket.on('map_intro_started', (data) => {
+      notifyListeners('map_intro_started', data);
+    });
+
+    newSocket.on('presentation_state_updated', (data) => {
+      notifyListeners('presentation_state_updated', data);
+    });
+
+    newSocket.on('map_intro_toggled', (data) => {
+      notifyListeners('map_intro_toggled', data);
+    });
+
+    newSocket.on('winner_stats_toggled', (data) => {
+      notifyListeners('winner_stats_toggled', data);
+    });
+
+    newSocket.on('team_elim_anim_toggled', (data) => {
+      notifyListeners('team_elim_anim_toggled', data);
+    });
+
     newSocket.on('prediction_updated', (data) => {
       notifyListeners('prediction_updated', data);
     });
@@ -283,6 +303,36 @@ export const SocketProvider = ({ children }) => {
     }
   }, [socket]);
 
+  const toggleMapIntro = useCallback((streamKey, enabled) => {
+    if (socket?.connected) {
+      socket.emit('toggle_map_intro', { streamKey, enabled });
+    }
+  }, [socket]);
+
+  const toggleWinnerStats = useCallback((streamKey, enabled) => {
+    if (socket?.connected) {
+      socket.emit('toggle_winner_stats', { streamKey, enabled });
+    }
+  }, [socket]);
+
+  const toggleTeamElimAnim = useCallback((streamKey, enabled) => {
+    if (socket?.connected) {
+      socket.emit('toggle_team_elim_anim', { streamKey, enabled });
+    }
+  }, [socket]);
+
+  const startMatch = useCallback((streamKey, clientEventId = null) => {
+    if (socket?.connected) {
+      socket.emit('start_match', { streamKey, clientEventId });
+    }
+  }, [socket]);
+
+  const showAllHud = useCallback((streamKey) => {
+    if (socket?.connected) {
+      socket.emit('show_all_hud', { streamKey });
+    }
+  }, [socket]);
+
   const togglePlayerKnocked = useCallback((streamKey, teamId, playerIndex, isKnocked) => {
     if (socket?.connected) {
       socket.emit('toggle_player_knocked', { streamKey, teamId, playerIndex, isKnocked });
@@ -352,6 +402,11 @@ export const SocketProvider = ({ children }) => {
     updateMatchMeta,
     toggleVictoryAnimation,
     toggleKillLeader,
+    toggleMapIntro,
+    toggleWinnerStats,
+    toggleTeamElimAnim,
+    startMatch,
+    showAllHud,
     togglePlayerKnocked,
     toggleWinPrediction,
     sendPlayerLifecycleAction,

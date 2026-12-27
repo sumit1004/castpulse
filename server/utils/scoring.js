@@ -15,7 +15,65 @@ export function getPlacementPointsArray(tournament) {
   }
 }
 
-export function serializeTournamentMeta(tournament) {
+/**
+ * Resolves effective tournament animation settings with explicit Control Panel override precedence:
+ * 1. Explicit tournament-level DB override (`true`/`false`, when not null) wins over template defaults.
+ * 2. Assigned template defaults (`layout_geometry.mapIntro.enabled`, `winnerStats.enabled`, `eliminationBanner.visible`).
+ * 3. Legacy backward-compatible defaults (`false` for mapIntro/winnerStats if older template omitted those keys; `true` for teamElimAnim).
+ */
+export function resolveTournamentAnimationSettings(tournament, layoutGeometryJsonOrObj = null) {
+  let geom = layoutGeometryJsonOrObj;
+  if (typeof geom === 'string') {
+    try {
+      geom = JSON.parse(geom);
+    } catch {
+      geom = null;
+    }
+  } else if (!geom && tournament?.layout_geometry_json) {
+    try {
+      geom =
+        typeof tournament.layout_geometry_json === 'string'
+          ? JSON.parse(tournament.layout_geometry_json)
+          : tournament.layout_geometry_json;
+    } catch {
+      geom = null;
+    }
+  }
+
+  const mapIntroDefault =
+    geom?.mapIntro && typeof geom.mapIntro === 'object' && geom.mapIntro.enabled !== undefined
+      ? Boolean(geom.mapIntro.enabled)
+      : false;
+  const winnerStatsDefault =
+    geom?.winnerStats && typeof geom.winnerStats === 'object' && geom.winnerStats.enabled !== undefined
+      ? Boolean(geom.winnerStats.enabled)
+      : false;
+  const teamElimDefault =
+    geom?.eliminationBanner && typeof geom.eliminationBanner === 'object' && geom.eliminationBanner.visible !== undefined
+      ? Boolean(geom.eliminationBanner.visible)
+      : true;
+
+  const mapIntroEnabled =
+    tournament?.map_intro_enabled === null || tournament?.map_intro_enabled === undefined
+      ? mapIntroDefault
+      : Boolean(tournament.map_intro_enabled);
+  const winnerStatsEnabled =
+    tournament?.winner_stats_enabled === null || tournament?.winner_stats_enabled === undefined
+      ? winnerStatsDefault
+      : Boolean(tournament.winner_stats_enabled);
+  const teamElimAnimEnabled =
+    tournament?.team_elim_anim_enabled === null || tournament?.team_elim_anim_enabled === undefined
+      ? teamElimDefault
+      : Boolean(tournament.team_elim_anim_enabled);
+
+  return {
+    mapIntroEnabled,
+    winnerStatsEnabled,
+    teamElimAnimEnabled,
+  };
+}
+
+export function serializeTournamentMeta(tournament, layoutGeometryJsonOrObj = null) {
   if (!tournament) return null;
   const championRushEnabled = Boolean(tournament.champion_rush_enabled);
   const victoryAnimEnabled =
@@ -31,6 +89,7 @@ export function serializeTournamentMeta(tournament) {
       ? true
       : Boolean(tournament.prediction_enabled);
   const respawnEnabled = true;
+  const resolvedAnims = resolveTournamentAnimationSettings(tournament, layoutGeometryJsonOrObj);
 
   return {
     ...tournament,
@@ -44,6 +103,9 @@ export function serializeTournamentMeta(tournament) {
       : null,
     victory_animation_enabled: victoryAnimEnabled,
     kill_leader_enabled: killLeaderEnabled,
+    map_intro_enabled: resolvedAnims.mapIntroEnabled,
+    winner_stats_enabled: resolvedAnims.winnerStatsEnabled,
+    team_elim_anim_enabled: resolvedAnims.teamElimAnimEnabled,
     prediction_enabled: predictionEnabled,
     respawn_enabled: respawnEnabled,
     champion_team_id: tournament.champion_team_id ? Number(tournament.champion_team_id) : null,

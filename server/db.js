@@ -113,6 +113,9 @@ async function initializeSchema() {
   // Ensure CastPulse dynamic New Kill Leader tracking table & tournament toggle exist safely
   await migrateV30KillLeader(pool);
 
+  // Ensure CastPulse Cinematic Match Presentation columns exist safely
+  await migrateV31MatchPresentation(pool);
+
   // Auto-seed Super Admin if not already present
   await seedSuperAdmin(pool);
 
@@ -643,6 +646,30 @@ export async function migrateV30KillLeader(targetPool = pool) {
     `);
   } catch (err) {
     console.error('CastPulse kill leader migration notice:', err.message);
+  }
+}
+
+export async function migrateV31MatchPresentation(targetPool = pool) {
+  try {
+    const [tCols] = await targetPool.query('SHOW COLUMNS FROM tournaments');
+    const tColNames = tCols.map((c) => c.Field);
+    if (!tColNames.includes('map_intro_enabled')) {
+      await targetPool.query(
+        'ALTER TABLE tournaments ADD COLUMN map_intro_enabled BOOLEAN NULL DEFAULT NULL AFTER kill_leader_enabled'
+      );
+    }
+    if (!tColNames.includes('winner_stats_enabled')) {
+      await targetPool.query(
+        'ALTER TABLE tournaments ADD COLUMN winner_stats_enabled BOOLEAN NULL DEFAULT NULL AFTER map_intro_enabled'
+      );
+    }
+    if (!tColNames.includes('team_elim_anim_enabled')) {
+      await targetPool.query(
+        'ALTER TABLE tournaments ADD COLUMN team_elim_anim_enabled BOOLEAN NULL DEFAULT NULL AFTER winner_stats_enabled'
+      );
+    }
+  } catch (err) {
+    console.error('CastPulse match presentation migration notice:', err.message);
   }
 }
 

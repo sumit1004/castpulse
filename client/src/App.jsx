@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect } from 'react';
+import React, { Component, Suspense, lazy, useEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SocketProvider } from './context/SocketContext';
@@ -30,6 +30,69 @@ const RouteFallback = () => (
     <div className="spinner-lg" aria-label="Loading view"></div>
   </div>
 );
+
+class RouteErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { hasError: true, error };
+  }
+
+  render() {
+    if (!this.state.hasError) {
+      return this.props.children;
+    }
+
+    const message = this.state.error?.message || 'An unexpected error occurred while loading this view.';
+    return (
+      <div
+        className="flex flex-col items-center justify-center min-h-screen"
+        style={{
+          background: '#07080d',
+          color: '#f8fafc',
+          padding: 24,
+          textAlign: 'center',
+          gap: 14,
+        }}
+      >
+        <div
+          style={{
+            maxWidth: 520,
+            padding: 24,
+            borderRadius: 12,
+            border: '1px solid rgba(250, 204, 21, 0.3)',
+            background: '#0f131f',
+          }}
+        >
+          <h2 style={{ margin: '0 0 8px', fontSize: '1.15rem', color: '#facc15' }}>
+            View Failed to Load
+          </h2>
+          <p style={{ margin: '0 0 16px', fontSize: '0.88rem', color: '#cbd5e1', lineHeight: 1.5 }}>
+            {message}
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            style={{
+              padding: '9px 18px',
+              borderRadius: 8,
+              border: 'none',
+              background: '#facc15',
+              color: '#090b12',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            Reload Application
+          </button>
+        </div>
+      </div>
+    );
+  }
+}
 
 const RouteSeoManager = () => {
   const { pathname } = useLocation();
@@ -125,8 +188,9 @@ const PublicRoute = ({ children }) => {
 const AppRoutes = () => (
   <>
     <RouteSeoManager />
-    <Suspense fallback={<RouteFallback />}>
-      <Routes>
+    <RouteErrorBoundary>
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
       {/* Public Routes */}
       <Route path="/" element={<LandingPage />} />
       <Route path="/terms" element={<TermsPage />} />
@@ -190,8 +254,9 @@ const AppRoutes = () => (
 
       {/* Proper 404 Handling */}
       <Route path="*" element={<NotFound />} />
-      </Routes>
-    </Suspense>
+        </Routes>
+      </Suspense>
+    </RouteErrorBoundary>
   </>
 );
 

@@ -3,8 +3,14 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import { overlayApi } from '../api/client';
 import { SOCKET_URL } from '../utils/config';
-import { useBroadcastAnimationQueue } from '../hooks/useBroadcastAnimationQueue';
-import OverlayRenderer from '../components/OverlayRenderer';
+import {
+  useBroadcastAnimationQueue,
+  PRESENTATION_STATES,
+} from '../hooks/useBroadcastAnimationQueue';
+import OverlayRenderer, {
+  resolveMapIntroGeometry,
+  resolveWinnerStatsGeometry,
+} from '../components/OverlayRenderer';
 import OverallStandingsBoard from '../components/OverallStandingsBoard';
 import './ObsOverlay.css';
 
@@ -29,6 +35,9 @@ const ObsOverlay = () => {
   const [prediction, setPrediction] = useState(null);
   const [victoryAnimationEnabled, setVictoryAnimationEnabled] = useState(true);
   const [killLeaderEnabled, setKillLeaderEnabled] = useState(true);
+  const [mapIntroEnabled, setMapIntroEnabled] = useState(false);
+  const [winnerStatsEnabled, setWinnerStatsEnabled] = useState(false);
+  const [teamElimAnimEnabled, setTeamElimAnimEnabled] = useState(true);
   const [widgetVisibility, setWidgetVisibility] = useState({
     hideAll: false,
     autoTop4Mode: true,
@@ -46,24 +55,38 @@ const ObsOverlay = () => {
     updatedAt: Date.now(),
   });
 
+  const resolvedMapIntroGeom = resolveMapIntroGeometry(template?.layout_geometry);
+  const resolvedWinnerStatsGeom = resolveWinnerStatsGeometry(template?.layout_geometry);
+
   const {
+    activeMapIntro,
     activeElimination,
     activeKillLeader,
     activeVictory,
+    activeWinnerStats,
     showBlackBackdrop,
     hideOrdinaryHud,
+    enqueueMapIntro,
     enqueueElimination,
     enqueueKillLeader,
     cancelKillLeader,
     enqueueVictory,
-    syncMatchEndingFromServer,
+    syncPresentationFromServer,
+    applyServerPresentationState,
     clearAllAnimations,
   } = useBroadcastAnimationQueue(
     victoryAnimationEnabled,
     template?.layout_geometry?.eliminationBanner?.durationMs,
     killLeaderEnabled,
     template?.layout_geometry?.newKillLeader?.durationMs,
-    tournament?.current_match_number
+    tournament?.current_match_number,
+    {
+      mapIntroEnabled,
+      mapIntroDurationMs: resolvedMapIntroGeom.durationMs,
+      winnerStatsEnabled,
+      winnerStatsDurationMs: resolvedWinnerStatsGeom.durationMs,
+      teamElimAnimEnabled,
+    }
   );
 
   const refreshOverlaySnapshot = useCallback(() => {
@@ -81,6 +104,15 @@ const ObsOverlay = () => {
           }
           if (data.tournament.kill_leader_enabled !== undefined) {
             setKillLeaderEnabled(Boolean(data.tournament.kill_leader_enabled));
+          }
+          if (data.tournament.map_intro_enabled !== undefined) {
+            setMapIntroEnabled(Boolean(data.tournament.map_intro_enabled));
+          }
+          if (data.tournament.winner_stats_enabled !== undefined) {
+            setWinnerStatsEnabled(Boolean(data.tournament.winner_stats_enabled));
+          }
+          if (data.tournament.team_elim_anim_enabled !== undefined) {
+            setTeamElimAnimEnabled(Boolean(data.tournament.team_elim_anim_enabled));
           }
         }
         if (data.template) {
@@ -187,7 +219,7 @@ const ObsOverlay = () => {
     });
 
     socket.on('tournament_points_reset', (data) => {
-      clearAllAnimations();
+      clearAllAnimations('points_reset');
       if (data?.tournament) {
         setTournament((prev) => ({ ...(prev || {}), ...data.tournament }));
       }
@@ -195,8 +227,16 @@ const ObsOverlay = () => {
       if (data?.overallStandings) setOverallStandings(data.overallStandings);
     });
 
-    socket.on('animations_cleared', () => {
-      clearAllAnimations();
+    socket.on('animations_cleared', (payload) => {
+      clearAllAnimations(payload?.reason || null);
+    });
+
+    socket.on('map_intro_started', (payload) => {
+      enqueueMapIntro(payload);
+    });
+
+    socket.on('presentation_state_updated', (pState) => {
+      applyServerPresentationState(pState);
     });
 
     socket.on('overall_board_toggled', (data) => {
@@ -229,6 +269,24 @@ const ObsOverlay = () => {
       }
     });
 
+    socket.on('map_intro_toggled', (data) => {
+      if (data?.mapIntroEnabled !== undefined) {
+        setMapIntroEnabled(Boolean(data.mapIntroEnabled));
+      }
+    });
+
+    socket.on('winner_stats_toggled', (data) => {
+      if (data?.winnerStatsEnabled !== undefined) {
+        setWinnerStatsEnabled(Boolean(data.winnerStatsEnabled));
+      }
+    });
+
+    socket.on('team_elim_anim_toggled', (data) => {
+      if (data?.teamElimAnimEnabled !== undefined) {
+        setTeamElimAnimEnabled(Boolean(data.teamElimAnimEnabled));
+      }
+    });
+
     socket.on('match_champion_reveal', (champTeam) => {
       enqueueVictory(champTeam);
     });
@@ -257,7 +315,7 @@ const ObsOverlay = () => {
       }
     });
 
-    socket.on('sync_room_state', ({ controls, timer, tournament: tMeta, prediction: syncPred, matchEnding } = {}) => {
+    socket.on('sync_room_state', ({ controls, timer, tournament: tMeta, prediction: syncPred, matchEnding, mapIntro, presentation } = {}) => {
       if (tMeta) {
         setTournament((prev) => ({ ...(prev || {}), ...tMeta }));
       }
@@ -275,13 +333,20 @@ const ObsOverlay = () => {
         if (controls.killLeaderEnabled !== undefined) {
           setKillLeaderEnabled(Boolean(controls.killLeaderEnabled));
         }
-        if (controls.hideAll === false) {
+        if (controls.mapIntroEnabled !== undefined) {
+          setMapIntroEnabled(Boolean(controls.mapIntroEnabled));
+        }
+        if (controls.winnerStatsEnabled !== undefined) {
+          setWinnerStatsEnabled(Boolean(controls.winnerStatsEnabled));
+        }
+        if (controls.teamElimAnimEnabled !== undefined) {
+          setTeamElimAnimEnabled(Boolean(controls.teamElimAnimEnabled));
+        }
+        if (controls.hideAll === false && !mapIntro && !matchEnding) {
           clearAllAnimations();
         }
       }
-      if (matchEnding) {
-        syncMatchEndingFromServer(matchEnding, controls);
-      }
+      syncPresentationFromServer(presentation, matchEnding, mapIntro, controls);
       if (timer) {
         setTimerState(timer);
       }
@@ -291,7 +356,7 @@ const ObsOverlay = () => {
       if (controls) {
         setWidgetVisibility((prev) => {
           if (prev.hideAll && controls.hideAll === false) {
-            clearAllAnimations();
+            applyServerPresentationState({ state: PRESENTATION_STATES.LIVE_HUD });
           }
           return { ...prev, ...controls };
         });
@@ -300,6 +365,15 @@ const ObsOverlay = () => {
         }
         if (controls.killLeaderEnabled !== undefined) {
           setKillLeaderEnabled(Boolean(controls.killLeaderEnabled));
+        }
+        if (controls.mapIntroEnabled !== undefined) {
+          setMapIntroEnabled(Boolean(controls.mapIntroEnabled));
+        }
+        if (controls.winnerStatsEnabled !== undefined) {
+          setWinnerStatsEnabled(Boolean(controls.winnerStatsEnabled));
+        }
+        if (controls.teamElimAnimEnabled !== undefined) {
+          setTeamElimAnimEnabled(Boolean(controls.teamElimAnimEnabled));
         }
       }
     });
@@ -325,7 +399,7 @@ const ObsOverlay = () => {
     return () => {
       socket.disconnect();
     };
-  }, [streamKey, refreshOverlaySnapshot, enqueueElimination, enqueueKillLeader, cancelKillLeader, enqueueVictory, syncMatchEndingFromServer, clearAllAnimations]);
+  }, [streamKey, refreshOverlaySnapshot, enqueueMapIntro, enqueueElimination, enqueueKillLeader, cancelKillLeader, enqueueVictory, syncPresentationFromServer, applyServerPresentationState, clearAllAnimations]);
 
   const effectiveTransparent = isObsMode || bgMode === 'transparent';
 
@@ -360,7 +434,9 @@ const ObsOverlay = () => {
         stageLabel={stageLabel}
         eliminationBanner={activeElimination}
         newKillLeaderBanner={activeKillLeader}
+        mapIntroBanner={activeMapIntro}
         winnerBanner={activeVictory}
+        winnerStatsBanner={activeWinnerStats}
         prediction={prediction}
         showBlackBackdrop={showBlackBackdrop}
         widgetVisibility={{

@@ -3,10 +3,13 @@ import { templatesApi, tournamentsApi, orgApi } from '../api/client';
 import OverlayRenderer, {
   DEFAULT_LAYOUT_GEOMETRY,
   resolveKillLeaderGeometry,
+  resolveMapIntroGeometry,
+  resolveWinnerStatsGeometry,
   resolveAssetUrl,
   isElementOutOfBounds,
   computeLeaderboardBoundsInfo,
 } from '../components/OverlayRenderer';
+import { getAllCatalogMaps, resolveMapEntry } from '../utils/mapCatalog';
 import {
   BUILTIN_PREVIEW_BACKGROUNDS,
   SAMPLE_ELIMINATION_PRESETS,
@@ -80,6 +83,8 @@ const WIDGET_META = [
   { key: 'leaderboard', label: 'Leaderboard' },
   { key: 'eliminationBanner', label: 'Elimination Graphic' },
   { key: 'newKillLeader', label: 'New Kill Leader' },
+  { key: 'mapIntro', label: 'Map Introduction' },
+  { key: 'winnerStats', label: 'Winner Statistics' },
   { key: 'telemetryBar', label: 'Telemetry Bar' },
   { key: 'top4Box', label: 'Top-4 Squads' },
   { key: 'matchRibbon', label: 'Match Ribbon' },
@@ -152,6 +157,12 @@ const TemplateBuilder = () => {
   const [klPreviewPresetId, setKlPreviewPresetId] = useState('sample-landscape');
   const [isKlPreviewAnimating, setIsKlPreviewAnimating] = useState(false);
   const klAnimTimerRef = useRef(null);
+  const [miPreviewMapId, setMiPreviewMapId] = useState('erangel');
+  const [isMiPreviewAnimating, setIsMiPreviewAnimating] = useState(false);
+  const miAnimTimerRef = useRef(null);
+  const [wsPreviewPresetId, setWsPreviewPresetId] = useState('sample-landscape');
+  const [isWsPreviewAnimating, setIsWsPreviewAnimating] = useState(false);
+  const wsAnimTimerRef = useRef(null);
 
   const [formData, setFormData] = useState(INITIAL_FORM_STATE);
   const [extraImageFiles, setExtraImageFiles] = useState({});
@@ -207,6 +218,8 @@ const TemplateBuilder = () => {
     return () => {
       if (previewAnimTimerRef.current) clearTimeout(previewAnimTimerRef.current);
       if (klAnimTimerRef.current) clearTimeout(klAnimTimerRef.current);
+      if (miAnimTimerRef.current) clearTimeout(miAnimTimerRef.current);
+      if (wsAnimTimerRef.current) clearTimeout(wsAnimTimerRef.current);
     };
   }, []);
 
@@ -411,6 +424,91 @@ const TemplateBuilder = () => {
     const dur = Number(formData.layout_geometry.newKillLeader?.durationMs) || 2500;
     klAnimTimerRef.current = setTimeout(() => {
       setIsKlPreviewAnimating(false);
+    }, dur + 150);
+  };
+
+  const activeMiPreviewData = useMemo(() => {
+    const allMaps = getAllCatalogMaps();
+    const mapEntry = allMaps.find((m) => m.id === miPreviewMapId) || resolveMapEntry('BGMI', miPreviewMapId);
+    return {
+      eventId: `mi-preview-${mapEntry.id}`,
+      matchNumber: 1,
+      mapId: mapEntry.id,
+      mapName: mapEntry.name,
+      mapImageUrl: mapEntry.imageUrl,
+      hasAsset: Boolean(mapEntry.hasAsset),
+      gameName: mapEntry.game,
+      orgLogoUrl: organization?.logo_url || null,
+      durationMs: Number(formData.layout_geometry.mapIntro?.durationMs) || 4500,
+    };
+  }, [miPreviewMapId, organization?.logo_url, formData.layout_geometry.mapIntro?.durationMs]);
+
+  const handlePlayMapIntroPreview = () => {
+    if (miAnimTimerRef.current) clearTimeout(miAnimTimerRef.current);
+    setActiveWidget('mapIntro');
+    setSelectedCanvasId('mapIntro');
+    setIsMiPreviewAnimating(false);
+    requestAnimationFrame(() => {
+      setIsMiPreviewAnimating(true);
+    });
+    const dur = Number(formData.layout_geometry.mapIntro?.durationMs) || 4500;
+    miAnimTimerRef.current = setTimeout(() => {
+      setIsMiPreviewAnimating(false);
+    }, dur + 150);
+  };
+
+  const activeWsPreviewData = useMemo(() => {
+    if (wsPreviewPresetId.startsWith('real_')) {
+      const tid = parseInt(wsPreviewPresetId.replace('real_', ''), 10);
+      const real = realTournamentTeams.find((t) => t.id === tid);
+      if (real) {
+        return {
+          eventId: `ws-preview-real-${real.id}`,
+          winnerStatsEventId: `ws-preview-real-${real.id}`,
+          team_name: real.team_name,
+          team_tag: real.team_tag,
+          team_logo_url: real.team_logo_url,
+          team_image_url: real.team_image_url,
+          matchKills: Number(real.kills) || 12,
+          placement_rank: 1,
+          matchPlacementPoints: formData.game_preset === 'Free Fire' ? 12 : 10,
+          matchTotalPoints: (Number(real.kills) || 12) + (formData.game_preset === 'Free Fire' ? 12 : 10),
+          matchNumber: 1,
+          gameName: formData.game_preset === 'Free Fire' ? 'Free Fire' : 'BGMI',
+        };
+      }
+    }
+    const preset =
+      SAMPLE_ELIMINATION_PRESETS.find((p) => p.id === wsPreviewPresetId) ||
+      SAMPLE_ELIMINATION_PRESETS[0];
+    const placePts = formData.game_preset === 'Free Fire' ? 12 : 10;
+    return {
+      eventId: `ws-preview-${preset.id}`,
+      winnerStatsEventId: `ws-preview-${preset.id}`,
+      team_name: preset.teamName,
+      team_tag: preset.teamTag,
+      team_logo_url: preset.teamLogoUrl,
+      team_image_url: preset.teamImageUrl,
+      matchKills: preset.kills,
+      placement_rank: 1,
+      matchPlacementPoints: placePts,
+      matchTotalPoints: (Number(preset.kills) || 0) + placePts,
+      matchNumber: 1,
+      gameName: formData.game_preset === 'Free Fire' ? 'Free Fire' : 'BGMI',
+    };
+  }, [wsPreviewPresetId, realTournamentTeams, formData.game_preset]);
+
+  const handlePlayWinnerStatsPreview = () => {
+    if (wsAnimTimerRef.current) clearTimeout(wsAnimTimerRef.current);
+    setActiveWidget('winnerStats');
+    setSelectedCanvasId('winnerStats');
+    setIsWsPreviewAnimating(false);
+    requestAnimationFrame(() => {
+      setIsWsPreviewAnimating(true);
+    });
+    const dur = Number(formData.layout_geometry.winnerStats?.durationMs) || 5000;
+    wsAnimTimerRef.current = setTimeout(() => {
+      setIsWsPreviewAnimating(false);
     }, dur + 150);
   };
 
@@ -622,6 +720,8 @@ const TemplateBuilder = () => {
           ...(geom.eliminationBanner || {}),
         },
         newKillLeader: resolveKillLeaderGeometry(geom),
+        mapIntro: resolveMapIntroGeometry(geom, false),
+        winnerStats: resolveWinnerStatsGeometry(geom, false),
       },
       extra_elements: Array.isArray(template.extra_elements) ? template.extra_elements : [],
     });
@@ -950,7 +1050,10 @@ const TemplateBuilder = () => {
             <div className="studio-elements-list">
               {WIDGET_META.map((w) => {
                 const isSelected = selectedCanvasId === w.key;
-                const isVis = formData.layout_geometry[w.key]?.visible !== false;
+                const isFullPresentation = w.key === 'mapIntro' || w.key === 'winnerStats';
+                const isVis = isFullPresentation
+                  ? formData.layout_geometry[w.key]?.enabled !== false
+                  : formData.layout_geometry[w.key]?.visible !== false;
                 return (
                   <div
                     key={w.key}
@@ -966,7 +1069,11 @@ const TemplateBuilder = () => {
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        updateWidgetGeometry(w.key, { visible: !isVis });
+                        if (isFullPresentation) {
+                          updateWidgetGeometry(w.key, { enabled: !isVis });
+                        } else {
+                          updateWidgetGeometry(w.key, { visible: !isVis });
+                        }
                       }}
                       className={`studio-elem-vis-btn ${isVis ? 'is-on' : ''}`}
                     >
@@ -1218,6 +1325,18 @@ const TemplateBuilder = () => {
                       : null
                   }
                   isNewKillLeaderPreviewAnimating={isKlPreviewAnimating}
+                  previewMapIntro={
+                    selectedCanvasId === 'mapIntro' || activeWidget === 'mapIntro' || isMiPreviewAnimating
+                      ? activeMiPreviewData
+                      : null
+                  }
+                  isMapIntroPreviewAnimating={isMiPreviewAnimating}
+                  previewWinnerStats={
+                    selectedCanvasId === 'winnerStats' || activeWidget === 'winnerStats' || isWsPreviewAnimating
+                      ? activeWsPreviewData
+                      : null
+                  }
+                  isWinnerStatsPreviewAnimating={isWsPreviewAnimating}
                   previewPrediction={computedPreviewPrediction}
                   previewLbHidden={previewLbHidden}
                 />
@@ -1332,13 +1451,23 @@ const TemplateBuilder = () => {
                     >
                       Reset
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => updateWidgetGeometry(activeWidget, { visible: !currentWidgetGeom.visible })}
-                      className={`studio-elem-vis-btn ${currentWidgetGeom.visible !== false ? 'is-on' : ''}`}
-                    >
-                      {currentWidgetGeom.visible !== false ? 'Visible' : 'Hidden'}
-                    </button>
+                    {activeWidget === 'mapIntro' || activeWidget === 'winnerStats' ? (
+                      <button
+                        type="button"
+                        onClick={() => updateWidgetGeometry(activeWidget, { enabled: currentWidgetGeom.enabled === false })}
+                        className={`studio-elem-vis-btn ${currentWidgetGeom.enabled !== false ? 'is-on' : ''}`}
+                      >
+                        {currentWidgetGeom.enabled !== false ? 'Enabled' : 'Disabled'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => updateWidgetGeometry(activeWidget, { visible: !currentWidgetGeom.visible })}
+                        className={`studio-elem-vis-btn ${currentWidgetGeom.visible !== false ? 'is-on' : ''}`}
+                      >
+                        {currentWidgetGeom.visible !== false ? 'Visible' : 'Hidden'}
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1352,60 +1481,64 @@ const TemplateBuilder = () => {
                   </div>
                 )}
 
-                <div className="coord-grid-2">
-                  <label className="coord-field">
-                    <span>X Position</span>
-                    <input
-                      type="number"
-                      min="0"
-                      max="1920"
-                      value={currentWidgetGeom.x ?? 0}
-                      onChange={(e) => updateWidgetGeometry(activeWidget, { x: Number(e.target.value) })}
-                      className="coord-input"
-                    />
-                  </label>
-                  <label className="coord-field">
-                    <span>Y Position</span>
-                    <input
-                      type="number"
-                      min="0"
-                      max="1080"
-                      value={currentWidgetGeom.y ?? 0}
-                      onChange={(e) => updateWidgetGeometry(activeWidget, { y: Number(e.target.value) })}
-                      className="coord-input"
-                    />
-                  </label>
-                </div>
+                {activeWidget !== 'mapIntro' && (
+                  <>
+                    <div className="coord-grid-2">
+                      <label className="coord-field">
+                        <span>X Position</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="1920"
+                          value={currentWidgetGeom.x ?? 0}
+                          onChange={(e) => updateWidgetGeometry(activeWidget, { x: Number(e.target.value) })}
+                          className="coord-input"
+                        />
+                      </label>
+                      <label className="coord-field">
+                        <span>Y Position</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="1080"
+                          value={currentWidgetGeom.y ?? 0}
+                          onChange={(e) => updateWidgetGeometry(activeWidget, { y: Number(e.target.value) })}
+                          className="coord-input"
+                        />
+                      </label>
+                    </div>
 
-                <div className="inspector-section-title">9-Point Anchor Position</div>
-                <div className="nine-point-pad">
-                  {NINE_POINTS.map((pt) => (
-                    <button
-                      key={pt.id}
-                      type="button"
-                      onClick={() => snapWidget9Point(activeWidget, pt)}
-                      className={`nine-point-btn ${currentWidgetGeom.anchor === pt.id ? 'is-active' : ''}`}
-                    >
-                      {pt.label}
-                    </button>
-                  ))}
-                </div>
+                    <div className="inspector-section-title">9-Point Anchor Position</div>
+                    <div className="nine-point-pad">
+                      {NINE_POINTS.map((pt) => (
+                        <button
+                          key={pt.id}
+                          type="button"
+                          onClick={() => snapWidget9Point(activeWidget, pt)}
+                          className={`nine-point-btn ${currentWidgetGeom.anchor === pt.id ? 'is-active' : ''}`}
+                        >
+                          {pt.label}
+                        </button>
+                      ))}
+                    </div>
 
-                <div className="slider-card">
-                  <div className="slider-card-head">
-                    <span>Scale</span>
-                    <span className="mono-val">{Math.round((currentWidgetGeom.scale ?? 1) * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="0.5"
-                    max="1.6"
-                    step="0.05"
-                    value={currentWidgetGeom.scale ?? 1}
-                    onChange={(e) => updateWidgetGeometry(activeWidget, { scale: Number(e.target.value) })}
-                    className="studio-range"
-                  />
-                </div>
+                    <div className="slider-card">
+                      <div className="slider-card-head">
+                        <span>Scale</span>
+                        <span className="mono-val">{Math.round((currentWidgetGeom.scale ?? 1) * 100)}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="0.5"
+                        max="1.6"
+                        step="0.05"
+                        value={currentWidgetGeom.scale ?? 1}
+                        onChange={(e) => updateWidgetGeometry(activeWidget, { scale: Number(e.target.value) })}
+                        className="studio-range"
+                      />
+                    </div>
+                  </>
+                )}
 
                 {activeWidget === 'leaderboard' && (
                   <>
@@ -2401,6 +2534,506 @@ const TemplateBuilder = () => {
                       style={{ width: '100%', padding: '8px 12px', fontSize: '0.78rem' }}
                     >
                       {isKlPreviewAnimating ? 'Playing Animation...' : 'Preview Animation'}
+                    </button>
+                  </>
+                )}
+
+                {activeWidget === 'mapIntro' && (
+                  <>
+                    <div className="inspector-toggle-list">
+                      <button
+                        type="button"
+                        onClick={() => updateWidgetGeometry('mapIntro', { enabled: currentWidgetGeom.enabled === false })}
+                        className={`inspector-switch-row ${currentWidgetGeom.enabled !== false ? 'is-on' : ''}`}
+                      >
+                        <span>Enable Map Introduction</span>
+                        <span>{currentWidgetGeom.enabled !== false ? 'ON' : 'OFF'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateWidgetGeometry('mapIntro', { showMatchNumber: currentWidgetGeom.showMatchNumber === false })}
+                        className={`inspector-switch-row ${currentWidgetGeom.showMatchNumber !== false ? 'is-on' : ''}`}
+                      >
+                        <span>Show Match Number</span>
+                        <span>{currentWidgetGeom.showMatchNumber !== false ? 'ON' : 'OFF'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateWidgetGeometry('mapIntro', { showGameName: currentWidgetGeom.showGameName === false })}
+                        className={`inspector-switch-row ${currentWidgetGeom.showGameName !== false ? 'is-on' : ''}`}
+                      >
+                        <span>Show Game Name</span>
+                        <span>{currentWidgetGeom.showGameName !== false ? 'ON' : 'OFF'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateWidgetGeometry('mapIntro', { showLogo: currentWidgetGeom.showLogo === false })}
+                        className={`inspector-switch-row ${currentWidgetGeom.showLogo !== false ? 'is-on' : ''}`}
+                      >
+                        <span>Show Tournament Logo</span>
+                        <span>{currentWidgetGeom.showLogo !== false ? 'ON' : 'OFF'}</span>
+                      </button>
+                    </div>
+
+                    <div className="coord-grid-2">
+                      <label className="coord-field">
+                        <span>Map Center X</span>
+                        <input
+                          type="number"
+                          min="160"
+                          max="1760"
+                          value={currentWidgetGeom.mapImageX ?? 960}
+                          onChange={(e) => updateWidgetGeometry('mapIntro', { mapImageX: Number(e.target.value) })}
+                          className="coord-input"
+                        />
+                      </label>
+                      <label className="coord-field">
+                        <span>Map Center Y</span>
+                        <input
+                          type="number"
+                          min="120"
+                          max="960"
+                          value={currentWidgetGeom.mapImageY ?? 455}
+                          onChange={(e) => updateWidgetGeometry('mapIntro', { mapImageY: Number(e.target.value) })}
+                          className="coord-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="coord-grid-2">
+                      <label className="coord-field">
+                        <span>Map Width (px)</span>
+                        <input
+                          type="number"
+                          min="320"
+                          max="1680"
+                          value={currentWidgetGeom.mapImageWidth ?? 880}
+                          onChange={(e) =>
+                            updateWidgetGeometry('mapIntro', {
+                              mapImageWidth: Math.max(320, Math.min(1680, Number(e.target.value) || 880)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                      <label className="coord-field">
+                        <span>Map Height (px)</span>
+                        <input
+                          type="number"
+                          min="220"
+                          max="880"
+                          value={currentWidgetGeom.mapImageHeight ?? 560}
+                          onChange={(e) =>
+                            updateWidgetGeometry('mapIntro', {
+                              mapImageHeight: Math.max(220, Math.min(880, Number(e.target.value) || 560)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="coord-grid-2">
+                      <label className="coord-field">
+                        <span>Title X</span>
+                        <input
+                          type="number"
+                          min="160"
+                          max="1760"
+                          value={currentWidgetGeom.mapNameX ?? 960}
+                          onChange={(e) => updateWidgetGeometry('mapIntro', { mapNameX: Number(e.target.value) })}
+                          className="coord-input"
+                        />
+                      </label>
+                      <label className="coord-field">
+                        <span>Title Y</span>
+                        <input
+                          type="number"
+                          min="120"
+                          max="1000"
+                          value={currentWidgetGeom.mapNameY ?? 830}
+                          onChange={(e) => updateWidgetGeometry('mapIntro', { mapNameY: Number(e.target.value) })}
+                          className="coord-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="coord-grid-2">
+                      <label className="coord-field">
+                        <span>Map Name Size</span>
+                        <input
+                          type="number"
+                          min="28"
+                          max="140"
+                          value={currentWidgetGeom.mapNameFontSize ?? 74}
+                          onChange={(e) =>
+                            updateWidgetGeometry('mapIntro', {
+                              mapNameFontSize: Math.max(28, Math.min(140, Number(e.target.value) || 74)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                      <label className="coord-field">
+                        <span>Match Font Size</span>
+                        <input
+                          type="number"
+                          min="14"
+                          max="54"
+                          value={currentWidgetGeom.matchNumberFontSize ?? 26}
+                          onChange={(e) =>
+                            updateWidgetGeometry('mapIntro', {
+                              matchNumberFontSize: Math.max(14, Math.min(54, Number(e.target.value) || 26)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="coord-grid-2">
+                      <label className="coord-field">
+                        <span>Entrance Style</span>
+                        <select
+                          value={currentWidgetGeom.entranceStyle || 'cinematic-zoom'}
+                          onChange={(e) => updateWidgetGeometry('mapIntro', { entranceStyle: e.target.value })}
+                          className="coord-input"
+                        >
+                          <option value="cinematic-zoom">Cinematic Zoom</option>
+                          <option value="fade-slide">Fade &amp; Slide</option>
+                          <option value="tactical-reveal">Tactical Reveal</option>
+                        </select>
+                      </label>
+                      <label className="coord-field">
+                        <span>Duration (ms)</span>
+                        <input
+                          type="number"
+                          min="2000"
+                          max="10000"
+                          step="250"
+                          value={currentWidgetGeom.durationMs ?? 4500}
+                          onChange={(e) =>
+                            updateWidgetGeometry('mapIntro', {
+                              durationMs: Math.max(2000, Math.min(10000, Number(e.target.value) || 4500)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="color-pickers-list">
+                      <label className="color-picker-row">
+                        <span>Background Color</span>
+                        <div className="color-picker-right">
+                          <span className="color-hex-code">{currentWidgetGeom.bgColor || '#090b12'}</span>
+                          <input
+                            type="color"
+                            value={currentWidgetGeom.bgColor || '#090b12'}
+                            onChange={(e) => updateWidgetGeometry('mapIntro', { bgColor: e.target.value })}
+                            className="color-native-input"
+                          />
+                        </div>
+                      </label>
+                      <label className="color-picker-row">
+                        <span>Accent Color</span>
+                        <div className="color-picker-right">
+                          <span className="color-hex-code">{currentWidgetGeom.accentColor || '#facc15'}</span>
+                          <input
+                            type="color"
+                            value={currentWidgetGeom.accentColor || '#facc15'}
+                            onChange={(e) => updateWidgetGeometry('mapIntro', { accentColor: e.target.value })}
+                            className="color-native-input"
+                          />
+                        </div>
+                      </label>
+                      <label className="color-picker-row">
+                        <span>Map Name Color</span>
+                        <div className="color-picker-right">
+                          <span className="color-hex-code">{currentWidgetGeom.mapNameColor || '#ffffff'}</span>
+                          <input
+                            type="color"
+                            value={currentWidgetGeom.mapNameColor || '#ffffff'}
+                            onChange={(e) => updateWidgetGeometry('mapIntro', { mapNameColor: e.target.value })}
+                            className="color-native-input"
+                          />
+                        </div>
+                      </label>
+                      <label className="color-picker-row">
+                        <span>Match Label Color</span>
+                        <div className="color-picker-right">
+                          <span className="color-hex-code">{currentWidgetGeom.matchNumberColor || '#facc15'}</span>
+                          <input
+                            type="color"
+                            value={currentWidgetGeom.matchNumberColor || '#facc15'}
+                            onChange={(e) => updateWidgetGeometry('mapIntro', { matchNumberColor: e.target.value })}
+                            className="color-native-input"
+                          />
+                        </div>
+                      </label>
+                    </div>
+
+                    <label className="coord-field" style={{ marginBottom: '10px' }}>
+                      <span>Preview Map (Centralized Catalog)</span>
+                      <select
+                        value={miPreviewMapId}
+                        onChange={(e) => setMiPreviewMapId(e.target.value)}
+                        className="coord-input"
+                      >
+                        {getAllCatalogMaps().map((m) => (
+                          <option key={m.id} value={m.id}>
+                            [{m.game}] {m.name} {m.hasAsset ? '' : '(Text Fallback)'}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={handlePlayMapIntroPreview}
+                      className="btn-esports"
+                      style={{ width: '100%', padding: '8px 12px', fontSize: '0.78rem' }}
+                    >
+                      {isMiPreviewAnimating ? 'Playing Map Intro...' : 'Preview Map Intro'}
+                    </button>
+                  </>
+                )}
+
+                {activeWidget === 'winnerStats' && (
+                  <>
+                    <div className="inspector-toggle-list">
+                      <button
+                        type="button"
+                        onClick={() => updateWidgetGeometry('winnerStats', { enabled: currentWidgetGeom.enabled === false })}
+                        className={`inspector-switch-row ${currentWidgetGeom.enabled !== false ? 'is-on' : ''}`}
+                      >
+                        <span>Enable Winner Statistics</span>
+                        <span>{currentWidgetGeom.enabled !== false ? 'ON' : 'OFF'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateWidgetGeometry('winnerStats', { showPhoto: currentWidgetGeom.showPhoto === false })}
+                        className={`inspector-switch-row ${currentWidgetGeom.showPhoto !== false ? 'is-on' : ''}`}
+                      >
+                        <span>Show Team Photograph</span>
+                        <span>{currentWidgetGeom.showPhoto !== false ? 'ON' : 'OFF'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateWidgetGeometry('winnerStats', { showLogo: currentWidgetGeom.showLogo === false })}
+                        className={`inspector-switch-row ${currentWidgetGeom.showLogo !== false ? 'is-on' : ''}`}
+                      >
+                        <span>Show Team Logo</span>
+                        <span>{currentWidgetGeom.showLogo !== false ? 'ON' : 'OFF'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateWidgetGeometry('winnerStats', { showPlacement: currentWidgetGeom.showPlacement === false })}
+                        className={`inspector-switch-row ${currentWidgetGeom.showPlacement !== false ? 'is-on' : ''}`}
+                      >
+                        <span>Show Final Placement</span>
+                        <span>{currentWidgetGeom.showPlacement !== false ? 'ON' : 'OFF'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateWidgetGeometry('winnerStats', { showPlacementPoints: currentWidgetGeom.showPlacementPoints === false })}
+                        className={`inspector-switch-row ${currentWidgetGeom.showPlacementPoints !== false ? 'is-on' : ''}`}
+                      >
+                        <span>Show Placement Points</span>
+                        <span>{currentWidgetGeom.showPlacementPoints !== false ? 'ON' : 'OFF'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateWidgetGeometry('winnerStats', { showMatchPoints: currentWidgetGeom.showMatchPoints === false })}
+                        className={`inspector-switch-row ${currentWidgetGeom.showMatchPoints !== false ? 'is-on' : ''}`}
+                      >
+                        <span>Show Match Total Points</span>
+                        <span>{currentWidgetGeom.showMatchPoints !== false ? 'ON' : 'OFF'}</span>
+                      </button>
+                    </div>
+
+                    <div className="slider-card">
+                      <div className="slider-card-head">
+                        <span>Card Width</span>
+                        <span className="mono-val">{currentWidgetGeom.width ?? 920}px</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="480"
+                        max="1560"
+                        step="20"
+                        value={currentWidgetGeom.width ?? 920}
+                        onChange={(e) => updateWidgetGeometry('winnerStats', { width: Number(e.target.value) })}
+                        className="studio-range"
+                      />
+                    </div>
+
+                    <div className="coord-grid-2">
+                      <label className="coord-field">
+                        <span>Photo Width (px)</span>
+                        <input
+                          type="number"
+                          min="240"
+                          max="1200"
+                          value={currentWidgetGeom.photoWidth ?? 760}
+                          onChange={(e) =>
+                            updateWidgetGeometry('winnerStats', {
+                              photoWidth: Math.max(240, Math.min(1200, Number(e.target.value) || 760)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                      <label className="coord-field">
+                        <span>Photo Height (px)</span>
+                        <input
+                          type="number"
+                          min="140"
+                          max="620"
+                          value={currentWidgetGeom.photoHeight ?? 340}
+                          onChange={(e) =>
+                            updateWidgetGeometry('winnerStats', {
+                              photoHeight: Math.max(140, Math.min(620, Number(e.target.value) || 340)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="coord-grid-2">
+                      <label className="coord-field">
+                        <span>Logo Size (px)</span>
+                        <input
+                          type="number"
+                          min="36"
+                          max="160"
+                          value={currentWidgetGeom.logoSize ?? 76}
+                          onChange={(e) =>
+                            updateWidgetGeometry('winnerStats', {
+                              logoSize: Math.max(36, Math.min(160, Number(e.target.value) || 76)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                      <label className="coord-field">
+                        <span>Team Name Size</span>
+                        <input
+                          type="number"
+                          min="22"
+                          max="82"
+                          value={currentWidgetGeom.teamNameFontSize ?? 44}
+                          onChange={(e) =>
+                            updateWidgetGeometry('winnerStats', {
+                              teamNameFontSize: Math.max(22, Math.min(82, Number(e.target.value) || 44)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="coord-grid-2">
+                      <label className="coord-field">
+                        <span>Kill Font Size</span>
+                        <input
+                          type="number"
+                          min="28"
+                          max="110"
+                          value={currentWidgetGeom.killFontSize ?? 64}
+                          onChange={(e) =>
+                            updateWidgetGeometry('winnerStats', {
+                              killFontSize: Math.max(28, Math.min(110, Number(e.target.value) || 64)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                      <label className="coord-field">
+                        <span>Duration (ms)</span>
+                        <input
+                          type="number"
+                          min="2000"
+                          max="10000"
+                          step="250"
+                          value={currentWidgetGeom.durationMs ?? 5000}
+                          onChange={(e) =>
+                            updateWidgetGeometry('winnerStats', {
+                              durationMs: Math.max(2000, Math.min(10000, Number(e.target.value) || 5000)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="color-pickers-list">
+                      <label className="color-picker-row">
+                        <span>Background Color</span>
+                        <div className="color-picker-right">
+                          <span className="color-hex-code">{currentWidgetGeom.bgColor || '#090b12'}</span>
+                          <input
+                            type="color"
+                            value={currentWidgetGeom.bgColor || '#090b12'}
+                            onChange={(e) => updateWidgetGeometry('winnerStats', { bgColor: e.target.value })}
+                            className="color-native-input"
+                          />
+                        </div>
+                      </label>
+                      <label className="color-picker-row">
+                        <span>Accent Color</span>
+                        <div className="color-picker-right">
+                          <span className="color-hex-code">{currentWidgetGeom.accentColor || '#facc15'}</span>
+                          <input
+                            type="color"
+                            value={currentWidgetGeom.accentColor || '#facc15'}
+                            onChange={(e) => updateWidgetGeometry('winnerStats', { accentColor: e.target.value })}
+                            className="color-native-input"
+                          />
+                        </div>
+                      </label>
+                      <label className="color-picker-row">
+                        <span>Team Name Color</span>
+                        <div className="color-picker-right">
+                          <span className="color-hex-code">{currentWidgetGeom.teamNameColor || '#ffffff'}</span>
+                          <input
+                            type="color"
+                            value={currentWidgetGeom.teamNameColor || '#ffffff'}
+                            onChange={(e) => updateWidgetGeometry('winnerStats', { teamNameColor: e.target.value })}
+                            className="color-native-input"
+                          />
+                        </div>
+                      </label>
+                    </div>
+
+                    <label className="coord-field" style={{ marginBottom: '10px' }}>
+                      <span>Preview Winner Squad</span>
+                      <select
+                        value={wsPreviewPresetId}
+                        onChange={(e) => setWsPreviewPresetId(e.target.value)}
+                        className="coord-input"
+                      >
+                        {SAMPLE_ELIMINATION_PRESETS.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.label}
+                          </option>
+                        ))}
+                        {realTournamentTeams.map((rt) => (
+                          <option key={rt.id} value={`real_${rt.id}`}>
+                            {rt.team_name} [{rt.team_tag}]
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={handlePlayWinnerStatsPreview}
+                      className="btn-esports"
+                      style={{ width: '100%', padding: '8px 12px', fontSize: '0.78rem' }}
+                    >
+                      {isWsPreviewAnimating ? 'Playing Winner Stats...' : 'Preview Winner Stats'}
                     </button>
                   </>
                 )}
