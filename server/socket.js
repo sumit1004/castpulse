@@ -11,6 +11,7 @@ import {
   reviveTeamTx,
   concludeMatchWithWinnerTx,
   applyPlayerLifecycleTransitionTx,
+  evaluateKillLeaderTx,
 } from './utils/matchEngine.js';
 import { getTeamPlayerStatuses, PLAYER_STATUS } from './utils/playerState.js';
 import {
@@ -38,6 +39,7 @@ const DEFAULT_ROOM_CONTROLS = {
   showTotalPts: false,
   showOverallBoard: false,
   victoryAnimationEnabled: true,
+  killLeaderEnabled: true,
   predictionEnabled: true,
   respawnEnabled: true,
 };
@@ -488,6 +490,7 @@ export function setupSocketHandlers(io) {
 
         const roomState = getOrCreateRoomState(streamKey);
         roomState.controls.victoryAnimationEnabled = serializedTourney.victory_animation_enabled;
+        roomState.controls.killLeaderEnabled = serializedTourney.kill_leader_enabled;
         roomState.controls.predictionEnabled = serializedTourney.prediction_enabled;
         roomState.controls.respawnEnabled = serializedTourney.respawn_enabled;
 
@@ -628,14 +631,18 @@ export function setupSocketHandlers(io) {
             return { slotLocked: lockCheck.message };
           }
 
+          const prevKills = Number(teamRow.kills) || 0;
+          const newKills = Math.max(0, Math.min(999, prevKills + cleanDelta));
+          const actualDelta = newKills - prevKills;
           await tx.execute(
-            'UPDATE match_teams SET kills = GREATEST(0, LEAST(999, kills + ?)), version = version + 1 WHERE id = ? AND tournament_id = ?',
-            [cleanDelta, cleanTeamId, lockedTourney.id]
+            'UPDATE match_teams SET kills = ?, version = version + 1 WHERE id = ? AND tournament_id = ?',
+            [newKills, cleanTeamId, lockedTourney.id]
           );
 
           await evaluateChampionRushQualifications(lockedTourney, tx);
+          const killLeaderResult = await evaluateKillLeaderTx(tx, lockedTourney, cleanTeamId, actualDelta);
           const teamsWithPoints = await computeTournamentStandings(lockedTourney, null, tx);
-          return { locked: false, teamRow, tournament: lockedTourney, teams: teamsWithPoints };
+          return { locked: false, teamRow, tournament: lockedTourney, teams: teamsWithPoints, killLeaderResult };
         });
 
         if (txResult.locked) {
@@ -678,10 +685,24 @@ export function setupSocketHandlers(io) {
           actorName: auth.user?.name || 'Operator',
         });
 
+        const serializedMeta = serializeTournamentMeta(txResult.tournament);
         io.to(`stream_${streamKey}`).emit('match_state_updated', {
           teams: txResult.teams,
-          tournament: serializeTournamentMeta(txResult.tournament),
+          tournament: serializedMeta,
         });
+
+        const killLeaderEnabled =
+          serializedMeta?.kill_leader_enabled !== undefined
+            ? Boolean(serializedMeta.kill_leader_enabled)
+            : Boolean(roomState.controls.killLeaderEnabled);
+        if (txResult.killLeaderResult?.state) {
+          io.to(`stream_${streamKey}`).emit('kill_leader_state_updated', txResult.killLeaderResult.state);
+        }
+        if (txResult.killLeaderResult?.triggered && killLeaderEnabled) {
+          io.to(`stream_${streamKey}`).emit('kill_leader_animation', txResult.killLeaderResult.killLeaderPayload);
+        } else if (txResult.killLeaderResult?.cancelled) {
+          io.to(`stream_${streamKey}`).emit('kill_leader_cancelled', txResult.killLeaderResult.cancelPayload);
+        }
 
         await broadcastPredictionState(io, streamKey, txResult.tournament, txResult.teams);
       } catch (error) {
@@ -1526,6 +1547,39 @@ export function setupSocketHandlers(io) {
         io.to(`stream_${streamKey}`).emit('overlay_controls_updated', roomState.controls);
       } catch (error) {
         logger.error('SOCKET_TOGGLE_VICTORY_ANIM_ERROR', { message: error.message });
+      }
+    });
+
+    // Dedicated New Kill Leader Animation toggle (persists in MySQL & syncs all clients; backend continues tracking leader while OFF)
+    socket.on('toggle_kill_leader', async ({ streamKey, enabled }) => {
+      try {
+        const auth = await verifyOperatorAccess(socket, streamKey);
+        if (!auth) return;
+
+        if (auth.permissions && !auth.permissions.can_manage_overlay) {
+          socket.emit('permission_denied', {
+            code: 'PERMISSION_DENIED',
+            action: 'toggle_kill_leader',
+            message: 'You do not have permission to toggle New Kill Leader animations.',
+          });
+          return;
+        }
+
+        const enabledBool = parseBool(enabled, true);
+        await execute(
+          'UPDATE tournaments SET kill_leader_enabled = ? WHERE id = ?',
+          [enabledBool, auth.tournament.id]
+        );
+
+        const roomState = getOrCreateRoomState(streamKey);
+        roomState.controls.killLeaderEnabled = enabledBool;
+
+        io.to(`stream_${streamKey}`).emit('kill_leader_toggled', {
+          killLeaderEnabled: enabledBool,
+        });
+        io.to(`stream_${streamKey}`).emit('overlay_controls_updated', roomState.controls);
+      } catch (error) {
+        logger.error('SOCKET_TOGGLE_KILL_LEADER_ERROR', { message: error.message });
       }
     });
 

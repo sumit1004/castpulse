@@ -11,6 +11,7 @@ export const PRESENTATION_STATES = {
 };
 
 const DEFAULT_ELIMINATION_DURATION_MS = 4000;
+const DEFAULT_KILL_LEADER_DURATION_MS = 2500;
 export const FINAL_ELIMINATION_DURATION_MS = 1000;
 const MATCH_VICTORY_DURATION_MS = 4400;
 const CHAMPION_RUSH_VICTORY_DURATION_MS = 5600;
@@ -42,27 +43,43 @@ function preloadImageWithTimeout(url, timeoutMs = 280) {
 
 export function useBroadcastAnimationQueue(
   victoryAnimationEnabled = true,
-  eliminationDurationMs = DEFAULT_ELIMINATION_DURATION_MS
+  eliminationDurationMs = DEFAULT_ELIMINATION_DURATION_MS,
+  killLeaderEnabled = true,
+  killLeaderDurationMs = DEFAULT_KILL_LEADER_DURATION_MS,
+  currentMatchNumber = null
 ) {
   const safeElimDuration = Math.max(
     2000,
     Math.min(10000, Number(eliminationDurationMs) || DEFAULT_ELIMINATION_DURATION_MS)
   );
+  const safeKillLeaderDuration = Math.max(
+    1500,
+    Math.min(6000, Number(killLeaderDurationMs) || DEFAULT_KILL_LEADER_DURATION_MS)
+  );
 
   const [presentationState, setPresentationState] = useState(PRESENTATION_STATES.LIVE);
   const [activeElimination, setActiveElimination] = useState(null);
   const [elimQueue, setElimQueue] = useState([]);
+  const [activeKillLeader, setActiveKillLeader] = useState(null);
+  const [pendingKillLeader, setPendingKillLeader] = useState(null);
   const [activeVictory, setActiveVictory] = useState(null);
   const [victoryRemainingOverrideMs, setVictoryRemainingOverrideMs] = useState(null);
 
   const victoryEnabledRef = useRef(Boolean(victoryAnimationEnabled));
   victoryEnabledRef.current = Boolean(victoryAnimationEnabled);
+  const killLeaderEnabledRef = useRef(Boolean(killLeaderEnabled));
+  killLeaderEnabledRef.current = Boolean(killLeaderEnabled);
+  const matchNumberRef = useRef(currentMatchNumber ? Number(currentMatchNumber) : null);
+  matchNumberRef.current = currentMatchNumber ? Number(currentMatchNumber) : null;
 
   const seenEventIdsRef = useRef(new Set());
+  const latestKillLeaderSeqRef = useRef({ matchNumber: null, seq: 0 });
   const activeElimRef = useRef(activeElimination);
   activeElimRef.current = activeElimination;
   const elimQueueRef = useRef(elimQueue);
   elimQueueRef.current = elimQueue;
+  const activeKillLeaderRef = useRef(activeKillLeader);
+  activeKillLeaderRef.current = activeKillLeader;
   const stateRef = useRef(presentationState);
   stateRef.current = presentationState;
   const pendingVictoryRef = useRef(null);
@@ -72,6 +89,8 @@ export function useBroadcastAnimationQueue(
     pendingVictoryRef.current = null;
     setElimQueue([]);
     setActiveElimination(null);
+    setPendingKillLeader(null);
+    setActiveKillLeader(null);
 
     if (!victoryEnabledRef.current || !winnerPayload) {
       setActiveVictory(null);
@@ -89,7 +108,7 @@ export function useBroadcastAnimationQueue(
     );
   }, []);
 
-  // Toggle OFF mid-victory -> cancel victory immediately without leaving blackout stuck
+  // Toggle Victory OFF mid-victory -> cancel victory immediately without leaving blackout stuck
   useEffect(() => {
     if (!victoryAnimationEnabled) {
       pendingVictoryRef.current = null;
@@ -104,6 +123,25 @@ export function useBroadcastAnimationQueue(
       }
     }
   }, [victoryAnimationEnabled]);
+
+  // Toggle New Kill Leader OFF -> clear pending/active kill leader banners immediately (do not replay stale changes)
+  useEffect(() => {
+    if (!killLeaderEnabled) {
+      setPendingKillLeader(null);
+      setActiveKillLeader(null);
+    }
+  }, [killLeaderEnabled]);
+
+  // Match number changed -> drop stale queued kill leader state from previous match
+  useEffect(() => {
+    if (!currentMatchNumber) return;
+    const mNum = Number(currentMatchNumber);
+    if (latestKillLeaderSeqRef.current.matchNumber !== null && latestKillLeaderSeqRef.current.matchNumber !== mNum) {
+      latestKillLeaderSeqRef.current = { matchNumber: mNum, seq: 0 };
+      setPendingKillLeader(null);
+      setActiveKillLeader(null);
+    }
+  }, [currentMatchNumber]);
 
   // Active elimination timer: strictly 1000ms for FINAL_ELIMINATION, safeElimDuration otherwise
   useEffect(() => {
@@ -122,8 +160,9 @@ export function useBroadcastAnimationQueue(
         if (pendingVictoryRef.current) {
           startVictoryOrEnd(pendingVictoryRef.current);
         } else {
-          // Final elimination completed: transition cleanly to black/end state
           setElimQueue([]);
+          setPendingKillLeader(null);
+          setActiveKillLeader(null);
           if (victoryEnabledRef.current) {
             setPresentationState(PRESENTATION_STATES.BLACK_TRANSITION);
           } else {
@@ -136,25 +175,47 @@ export function useBroadcastAnimationQueue(
     return () => clearTimeout(timer);
   }, [activeElimination, presentationState, safeElimDuration, startVictoryOrEnd]);
 
-  // Pop next ordinary elimination from queue when in LIVE and idle
+  // Active New Kill Leader timer (~2.5s default)
   useEffect(() => {
-    if (activeElimination) return;
-    if (
-      presentationState !== PRESENTATION_STATES.LIVE &&
-      presentationState !== PRESENTATION_STATES.FINAL_ELIMINATION
-    ) {
+    if (!activeKillLeader) return;
+
+    const timer = setTimeout(() => {
+      setActiveKillLeader(null);
+    }, safeKillLeaderDuration);
+
+    return () => clearTimeout(timer);
+  }, [activeKillLeader, safeKillLeaderDuration]);
+
+  // Coordinated Priority Queue Scheduler:
+  // 1. Victory / Final Elimination -> 2. Normal Team Elimination (priority over Kill Leader) -> 3. Latest New Kill Leader
+  useEffect(() => {
+    if (presentationState !== PRESENTATION_STATES.LIVE) {
       return;
     }
 
-    if (elimQueue.length > 0 && presentationState === PRESENTATION_STATES.LIVE) {
-      const [next, ...rest] = elimQueue;
+    if (elimQueue.length > 0) {
+      if (activeElimination || activeKillLeader) return;
+      const [nextElim, ...rest] = elimQueue;
       setElimQueue(rest);
-      if (next.isFinalElimination) {
+      if (nextElim.isFinalElimination) {
+        setPendingKillLeader(null);
+        setActiveKillLeader(null);
         setPresentationState(PRESENTATION_STATES.FINAL_ELIMINATION);
       }
-      setActiveElimination(next);
+      setActiveElimination(nextElim);
+      return;
     }
-  }, [activeElimination, elimQueue, presentationState]);
+
+    if (
+      pendingKillLeader &&
+      !activeElimination &&
+      !activeKillLeader &&
+      killLeaderEnabledRef.current
+    ) {
+      setActiveKillLeader(pendingKillLeader);
+      setPendingKillLeader(null);
+    }
+  }, [activeElimination, activeKillLeader, elimQueue, pendingKillLeader, presentationState]);
 
   // Victory / Championship playback timer -> finishes into MATCH_ENDED_HIDDEN (transparent OBS, HUD hidden)
   useEffect(() => {
@@ -190,15 +251,18 @@ export function useBroadcastAnimationQueue(
     const eventId = data.eventId || null;
     const isFinalElim = Boolean(data.isFinalElimination);
 
+    if (
+      data.matchNumber &&
+      matchNumberRef.current &&
+      Number(data.matchNumber) !== matchNumberRef.current
+    ) {
+      return;
+    }
     if (eventId && seenEventIdsRef.current.has(eventId)) return;
     if (!isFinalElim && activeElimRef.current?.teamId === teamId) return;
     if (!isFinalElim && elimQueueRef.current.some((item) => item.teamId === teamId)) return;
 
-    // Prevent stale non-final eliminations from queueing after match-ending sequence began
-    if (
-      !isFinalElim &&
-      stateRef.current !== PRESENTATION_STATES.LIVE
-    ) {
+    if (!isFinalElim && stateRef.current !== PRESENTATION_STATES.LIVE) {
       return;
     }
 
@@ -227,9 +291,11 @@ export function useBroadcastAnimationQueue(
     const logoUrl = normalized.teamLogoUrl ? resolveAssetUrl(normalized.teamLogoUrl) : null;
 
     if (isFinalElim) {
-      // Exact 1000ms final elimination starts immediately without stalling for slow image preloads
+      // Final match-ending event preempts all queued/active kill leader notifications immediately
       awaitingFinalElimTimerRef.current = true;
       setElimQueue([]);
+      setPendingKillLeader(null);
+      setActiveKillLeader(null);
       setPresentationState(PRESENTATION_STATES.FINAL_ELIMINATION);
       setActiveElimination(normalized);
       if (imgUrl) preloadImageWithTimeout(imgUrl, 180);
@@ -250,6 +316,75 @@ export function useBroadcastAnimationQueue(
     });
   }, []);
 
+  const enqueueKillLeader = useCallback((data) => {
+    if (!data || !killLeaderEnabledRef.current) return;
+    if (stateRef.current !== PRESENTATION_STATES.LIVE) return;
+
+    const teamId = Number(data.teamId);
+    if (!teamId) return;
+    const matchNum = Number(data.matchNumber) || matchNumberRef.current || 1;
+    if (matchNumberRef.current && matchNum !== matchNumberRef.current) return;
+
+    const eventId = data.eventId || null;
+    const eventSeq = Number(data.eventSeq) || 0;
+    if (eventId && seenEventIdsRef.current.has(eventId)) return;
+
+    // Discard out-of-order / duplicate Socket.IO leadership events cleanly
+    if (
+      latestKillLeaderSeqRef.current.matchNumber === matchNum &&
+      eventSeq > 0 &&
+      eventSeq <= latestKillLeaderSeqRef.current.seq
+    ) {
+      return;
+    }
+
+    if (eventId) {
+      seenEventIdsRef.current.add(eventId);
+      if (seenEventIdsRef.current.size > 200) {
+        const first = seenEventIdsRef.current.values().next().value;
+        seenEventIdsRef.current.delete(first);
+      }
+    }
+    latestKillLeaderSeqRef.current = { matchNumber: matchNum, seq: Math.max(eventSeq, latestKillLeaderSeqRef.current.seq) };
+
+    const normalized = {
+      eventId: eventId || `kl-${matchNum}-${teamId}-${Date.now()}`,
+      eventSeq,
+      stateVersion: Number(data.stateVersion) || 1,
+      matchNumber: matchNum,
+      teamId,
+      teamLogoUrl: data.teamLogoUrl || null,
+    };
+
+    const logoUrl = normalized.teamLogoUrl ? resolveAssetUrl(normalized.teamLogoUrl) : null;
+    preloadImageWithTimeout(logoUrl, 240).then(() => {
+      if (stateRef.current !== PRESENTATION_STATES.LIVE || !killLeaderEnabledRef.current) return;
+      // Ignore if an even newer kill leader superseded this one while preloading
+      if (
+        eventSeq > 0 &&
+        latestKillLeaderSeqRef.current.matchNumber === matchNum &&
+        eventSeq < latestKillLeaderSeqRef.current.seq
+      ) {
+        return;
+      }
+      // Single latest-wins slot: replaces any stale pending unshown kill leader immediately
+      setPendingKillLeader(normalized);
+    });
+  }, []);
+
+  const cancelKillLeader = useCallback((data) => {
+    if (!data?.demotedTeamId) return;
+    const demotedId = Number(data.demotedTeamId);
+    const matchNum = Number(data.matchNumber) || matchNumberRef.current || 1;
+
+    setPendingKillLeader((curr) =>
+      curr && Number(curr.teamId) === demotedId && Number(curr.matchNumber) === matchNum ? null : curr
+    );
+    setActiveKillLeader((curr) =>
+      curr && Number(curr.teamId) === demotedId && Number(curr.matchNumber) === matchNum ? null : curr
+    );
+  }, []);
+
   const enqueueVictory = useCallback(
     (winnerPayload) => {
       if (!winnerPayload) return;
@@ -260,7 +395,9 @@ export function useBroadcastAnimationQueue(
         seenEventIdsRef.current.add(eventId);
       }
 
-      // Discard stale non-final eliminations while preserving an active FINAL_ELIMINATION
+      setPendingKillLeader(null);
+      setActiveKillLeader(null);
+
       if (
         stateRef.current === PRESENTATION_STATES.FINAL_ELIMINATION ||
         awaitingFinalElimTimerRef.current
@@ -269,7 +406,6 @@ export function useBroadcastAnimationQueue(
         return;
       }
 
-      // Direct winner trigger (no active final elimination): discard stale queue & transition immediately
       startVictoryOrEnd(winnerPayload);
     },
     [startVictoryOrEnd]
@@ -282,7 +418,6 @@ export function useBroadcastAnimationQueue(
           controls?.hideAll &&
           stateRef.current === PRESENTATION_STATES.LIVE
         ) {
-          // Room already marked clean/hidden
           return;
         }
         return;
@@ -290,6 +425,9 @@ export function useBroadcastAnimationQueue(
 
       const eventId = matchEnding.winnerPayload?.eventId;
       if (eventId) seenEventIdsRef.current.add(eventId);
+
+      setPendingKillLeader(null);
+      setActiveKillLeader(null);
 
       const remainingVictory = Number(matchEnding.remainingVictoryMs) || 0;
       if (matchEnding.completed || controls?.hideAll || remainingVictory <= 200) {
@@ -318,9 +456,12 @@ export function useBroadcastAnimationQueue(
     pendingVictoryRef.current = null;
     setElimQueue([]);
     setActiveElimination(null);
+    setPendingKillLeader(null);
+    setActiveKillLeader(null);
     setActiveVictory(null);
     setVictoryRemainingOverrideMs(null);
     seenEventIdsRef.current.clear();
+    latestKillLeaderSeqRef.current = { matchNumber: matchNumberRef.current, seq: 0 };
     setPresentationState(PRESENTATION_STATES.LIVE);
   }, []);
 
@@ -342,11 +483,15 @@ export function useBroadcastAnimationQueue(
   return {
     presentationState,
     activeElimination,
+    activeKillLeader,
+    pendingKillLeader,
     activeVictory,
     isVictoryPlaying,
     showBlackBackdrop,
     hideOrdinaryHud,
     enqueueElimination,
+    enqueueKillLeader,
+    cancelKillLeader,
     enqueueVictory,
     syncMatchEndingFromServer,
     clearAllAnimations,

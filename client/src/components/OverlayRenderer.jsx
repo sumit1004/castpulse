@@ -6,6 +6,7 @@ import {
   buildSyncedPlayerPatch,
   buildStatusesFromSampleCounts,
 } from '../utils/playerStatus';
+import { useLeaderboardTransition } from '../hooks/useLeaderboardTransition';
 import PlayerStatusBars from './PlayerStatusBars';
 import CrownIcon from './CrownIcon';
 import './OverlayRenderer.css';
@@ -87,7 +88,50 @@ export const DEFAULT_LAYOUT_GEOMETRY = {
     textSize: 22,
     durationMs: 4000,
   },
+  newKillLeader: {
+    visible: true,
+    x: 960,
+    y: 84,
+    anchor: 'top-center',
+    width: 440,
+    height: 84,
+    scale: 1.0,
+    logoSize: 52,
+    fontSize: 24,
+    textColor: '#ffffff',
+    bgColor: '#0e1018',
+    bgOpacity: 0.94,
+    accentColor: '#facc15',
+    durationMs: 2500,
+  },
 };
+
+/**
+ * Resolves New Kill Leader geometry with backward compatibility for legacy saved
+ * templates that still contain `layout_geometry.killMilestone`.
+ */
+export function resolveKillLeaderGeometry(layoutGeometry) {
+  const defaults = DEFAULT_LAYOUT_GEOMETRY.newKillLeader;
+  const savedNew = layoutGeometry?.newKillLeader;
+  const savedLegacy = layoutGeometry?.killMilestone;
+  if (savedNew && typeof savedNew === 'object') {
+    return { ...defaults, ...savedNew };
+  }
+  if (savedLegacy && typeof savedLegacy === 'object') {
+    return {
+      ...defaults,
+      visible: savedLegacy.visible !== undefined ? Boolean(savedLegacy.visible) : defaults.visible,
+      x: savedLegacy.x !== undefined ? Number(savedLegacy.x) : defaults.x,
+      y: savedLegacy.y !== undefined ? Number(savedLegacy.y) : defaults.y,
+      anchor: savedLegacy.anchor || defaults.anchor,
+      scale: savedLegacy.scale !== undefined ? Number(savedLegacy.scale) : defaults.scale,
+      logoSize: savedLegacy.logoSize !== undefined ? Math.min(96, Number(savedLegacy.logoSize) || defaults.logoSize) : defaults.logoSize,
+      bgColor: savedLegacy.bgColor || defaults.bgColor,
+      accentColor: savedLegacy.accentColor || defaults.accentColor,
+    };
+  }
+  return { ...defaults };
+}
 
 function hexToRgb(hex) {
   const clean = String(hex || '').replace('#', '');
@@ -238,6 +282,9 @@ export function isElementOutOfBounds(widgetKey, geom, hasExternalCrown = false, 
   if (widgetKey === 'eliminationBanner') {
     estW = (Number(geom.width) || 680) * scale;
     estH = ((Number(geom.photoHeight) || 260) + (Number(geom.stripHeight) || 74) + 12) * scale;
+  } else if (widgetKey === 'newKillLeader' || widgetKey === 'killMilestone') {
+    estW = (Number(geom.width) || 440) * scale;
+    estH = (Number(geom.height) || 84) * scale;
   } else if (widgetKey === 'top4Box') {
     estW = (geom.showWinPercentage !== false ? 820 : 680) * scale;
     estH = 72 * scale;
@@ -271,6 +318,7 @@ const OverlayRenderer = ({
   matchLabel = 'GAME 1',
   stageLabel = 'GRAND FINALS',
   eliminationBanner = null,
+  newKillLeaderBanner = null,
   winnerBanner = null,
   prediction = null,
   showBlackBackdrop = false,
@@ -300,6 +348,8 @@ const OverlayRenderer = ({
   showGrid = false,
   previewElimination = null,
   isPreviewAnimating = false,
+  previewNewKillLeader = null,
+  isNewKillLeaderPreviewAnimating = false,
   previewPrediction = null,
   previewLbHidden = false,
 }) => {
@@ -309,6 +359,7 @@ const OverlayRenderer = ({
   const [displaySeconds, setDisplaySeconds] = useState(timerState?.seconds || 0);
   const [elimImgFailed, setElimImgFailed] = useState(false);
   const [elimLogoFailed, setElimLogoFailed] = useState(false);
+  const [klLogoFailed, setKlLogoFailed] = useState(false);
   const [mrLogoFailed, setMrLogoFailed] = useState(false);
   const [isAnimReady, setIsAnimReady] = useState(false);
   const dragStateRef = useRef(null);
@@ -319,11 +370,16 @@ const OverlayRenderer = ({
   }, []);
 
   const activeElimData = eliminationBanner || (editable && !isLiveObs ? previewElimination : null);
+  const activeKillLeaderData = newKillLeaderBanner || (editable && !isLiveObs ? previewNewKillLeader : null);
 
   useEffect(() => {
     setElimImgFailed(false);
     setElimLogoFailed(false);
   }, [activeElimData?.eventId, activeElimData?.teamImageUrl, activeElimData?.teamLogoUrl]);
+
+  useEffect(() => {
+    setKlLogoFailed(false);
+  }, [activeKillLeaderData?.eventId, activeKillLeaderData?.teamLogoUrl]);
 
   useEffect(() => {
     setMrLogoFailed(false);
@@ -389,6 +445,7 @@ const OverlayRenderer = ({
       ...DEFAULT_LAYOUT_GEOMETRY.eliminationBanner,
       ...(template?.layout_geometry?.eliminationBanner || {}),
     },
+    newKillLeader: resolveKillLeaderGeometry(template?.layout_geometry),
   };
 
   const extraElements = Array.isArray(template?.extra_elements) ? template.extra_elements : [];
@@ -530,8 +587,10 @@ const OverlayRenderer = ({
 
     const startClientX = e.clientX;
     const startClientY = e.clientY;
-    const startWidth = Number(currentGeom.width) || (elementId === 'matchRibbon' ? 260 : 350);
-    const startHeight = Number(currentGeom.height) || 76;
+    const startWidth =
+      Number(currentGeom.width) ||
+      (elementId === 'matchRibbon' ? 260 : elementId === 'newKillLeader' ? 440 : 350);
+    const startHeight = Number(currentGeom.height) || (elementId === 'newKillLeader' ? 84 : 76);
     const startScale = Number(currentGeom.scale) || 1;
     const startPhotoH = Number(currentGeom.photoHeight) || 260;
 
@@ -553,6 +612,13 @@ const OverlayRenderer = ({
           width: nextWidth,
           photoWidth: Math.min(nextWidth - 32, Math.max(280, nextWidth - 40)),
           photoHeight: nextPhotoH,
+        });
+      } else if (elementId === 'newKillLeader') {
+        const nextWidth = Math.max(280, Math.min(820, Math.round(startWidth + dx)));
+        const nextHeight = Math.max(56, Math.min(160, Math.round(startHeight + dy)));
+        onResizeElement?.(elementType, elementId, {
+          width: nextWidth,
+          height: nextHeight,
         });
       } else if (elementType === 'extra') {
         const nextWidth = Math.max(40, Math.min(720, Math.round(startWidth + dx)));
@@ -689,6 +755,47 @@ const OverlayRenderer = ({
   const elimTextSize = Number(elimGeom.textSize) || 22;
   const elimDurationMs = Number(elimGeom.durationMs) || 4000;
   const activeElimDurationMs = activeElimData?.isFinalElimination ? 1000 : elimDurationMs;
+
+  const klGeom = geometry.newKillLeader;
+  const isNewKillLeaderVisible = Boolean(
+    activeKillLeaderData &&
+      !hideAll &&
+      (newKillLeaderBanner
+        ? true
+        : editable &&
+          !isLiveObs &&
+          widgetVisibility.showNewKillLeader !== false &&
+          klGeom.visible !== false)
+  );
+  const klWidth = Math.max(280, Math.min(820, Number(klGeom.width) || 440));
+  const klHeight = Math.max(56, Math.min(160, Number(klGeom.height) || 84));
+  const klLogoSize = Math.min(Math.max(28, klHeight - 16), Math.max(28, Math.min(96, Number(klGeom.logoSize) || 52)));
+  const klFontSize = Math.max(14, Math.min(44, Number(klGeom.fontSize) || 24));
+  const klTextColor = klGeom.textColor || '#ffffff';
+  const klBgColor = klGeom.bgColor || '#0e1018';
+  const klBgOpacity = Number.isFinite(Number(klGeom.bgOpacity))
+    ? Math.max(0.3, Math.min(1, Number(klGeom.bgOpacity)))
+    : 0.94;
+  const klAccentColor = klGeom.accentColor || '#facc15';
+  const klDurationMs = Math.max(1500, Math.min(6000, Number(klGeom.durationMs) || 2500));
+
+  const isLeaderboardTransitionSuppressed =
+    hideAll ||
+    isFinalFourActive ||
+    showBlackBackdrop ||
+    Boolean(winnerBanner) ||
+    !isLeaderboardVisible;
+  const {
+    displayTeams,
+    elimPhases,
+    registerRowRef,
+  } = useLeaderboardTransition(sortedTeams, {
+    matchKey: `${tournament?.id || 'studio'}:${tournament?.current_match_number || 1}`,
+    isVisible: isLeaderboardVisible,
+    isSuppressed: isLeaderboardTransitionSuppressed,
+    canvasScale: scaleFactor,
+    widgetScale: lbScale,
+  });
 
   return (
     <div
@@ -842,8 +949,10 @@ const OverlayRenderer = ({
             </div>
 
             <div className="ov-lb-rows leaderboard-body">
-              {sortedTeams.map((team, idx) => {
+              {displayTeams.map((team, idx) => {
                 const rank = idx + 1;
+                const teamKey = String(team.id || team.slot_number || idx);
+                const elimPhase = elimPhases[teamKey] || null;
                 const isEliminated = Boolean(team.is_eliminated);
                 const isCrQualified = championRushEnabled && Boolean(team.champion_rush_qualified);
                 const teamTag = (team.team_tag || `T${idx + 1}`).toUpperCase();
@@ -865,11 +974,14 @@ const OverlayRenderer = ({
 
                 return (
                   <div
-                    key={team.id || team.slot_number || idx}
-                    className={`ov-lb-row standings-row ${isEliminated ? 'is-eliminated' : ''} ${isCrQualified ? 'is-cr-qualified' : ''}`}
+                    key={teamKey}
+                    ref={(node) => registerRowRef(teamKey, node)}
+                    data-team-id={teamKey}
+                    data-elim-phase={elimPhase || ''}
+                    className={`ov-lb-row standings-row ${isEliminated ? 'is-eliminated' : ''} ${isCrQualified ? 'is-cr-qualified' : ''} ${elimPhase ? `is-elim-animating is-elim-phase-${elimPhase}` : ''}`}
                     style={{
                       height: `${rowHeight}px`,
-                      marginBottom: idx === sortedTeams.length - 1 ? '0px' : `${rowSpacing}px`,
+                      marginBottom: idx === displayTeams.length - 1 ? '0px' : `${rowSpacing}px`,
                       '--row-index': idx,
                     }}
                   >
@@ -952,6 +1064,13 @@ const OverlayRenderer = ({
                           />
                         )}
                       </div>
+
+                      {elimPhase && (
+                        <div className={`ov-lb-elim-overlay is-${elimPhase}`} aria-hidden="true">
+                          <span className="ov-lb-elim-sweep" />
+                          <span className="ov-lb-elim-pill">ELIMINATED</span>
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -1395,7 +1514,103 @@ const OverlayRenderer = ({
           </div>
         )}
 
-        {/* 8. Full-Screen Opaque Blackout Backdrop (Strictly during Victory/Championship transition & playback) */}
+        {/* 7B. Dynamic New Kill Leader Rectangular Graphic (STRICTLY Team Logo + "NEW KILL LEADER" Only) */}
+        {isNewKillLeaderVisible && activeKillLeaderData && (
+          <div
+            key={`${activeKillLeaderData.eventId || 'kl'}-${isNewKillLeaderPreviewAnimating ? 'anim' : 'static'}`}
+            className={`ov-widget ov-kl-widget ${editable ? 'is-editable' : ''} ${selectedId === 'newKillLeader' ? 'is-selected' : ''} ${editable && isElementOutOfBounds('newKillLeader', klGeom) ? 'is-out-of-bounds' : ''}`}
+            style={{
+              left: `${klGeom.x}px`,
+              top: `${klGeom.y}px`,
+              width: `${klWidth}px`,
+              height: `${klHeight}px`,
+              transform: getAnchorTransform(klGeom.anchor, klGeom.scale || 1, 'top-center'),
+              '--kl-duration': `${klDurationMs}ms`,
+              '--kl-accent': klAccentColor,
+            }}
+            onPointerDown={(e) =>
+              handlePointerDown(e, 'widget', 'newKillLeader', klGeom.x, klGeom.y)
+            }
+          >
+            <div
+              className={`ov-kl-stage ${!editable || isNewKillLeaderPreviewAnimating ? 'is-animated' : 'is-static-preview'}`}
+              style={{
+                background: `linear-gradient(90deg, ${hexToRgba(klBgColor, klBgOpacity, 0.85)} 0%, ${hexToRgba(klBgColor, Math.min(1, klBgOpacity + 0.02), 1.08)} 52%, ${hexToRgba(klBgColor, klBgOpacity, 0.82)} 100%)`,
+                borderColor: hexToRgba(klAccentColor, 0.58, 1),
+              }}
+              role="status"
+              aria-live="polite"
+            >
+              <div
+                className="ov-kl-accent-bar"
+                style={{
+                  background: `linear-gradient(180deg, ${klAccentColor} 0%, ${hexToRgba(klAccentColor, 0.82, 0.72)} 100%)`,
+                }}
+              />
+              <div
+                className="ov-kl-gold-sweep"
+                style={{
+                  background: `linear-gradient(90deg, transparent 0%, ${hexToRgba(klAccentColor, 0.3, 1)} 50%, transparent 100%)`,
+                }}
+                aria-hidden="true"
+              />
+
+              <div
+                className="ov-kl-logo-box"
+                style={{
+                  width: `${klLogoSize}px`,
+                  height: `${klLogoSize}px`,
+                  borderColor: hexToRgba(klAccentColor, 0.42, 1),
+                }}
+              >
+                {activeKillLeaderData.teamLogoUrl && !klLogoFailed ? (
+                  <img
+                    src={resolveAssetUrl(activeKillLeaderData.teamLogoUrl)}
+                    alt="Kill Leader Logo"
+                    className="ov-kl-logo"
+                    draggable={false}
+                    onError={() => setKlLogoFailed(true)}
+                  />
+                ) : (
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke={klAccentColor}
+                    strokeWidth="1.9"
+                    className="ov-kl-fallback-emblem"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 2L4 5.5v6c0 5.25 3.4 9.75 8 11 4.6-1.25 8-5.75 8-11v-6L12 2z" />
+                  </svg>
+                )}
+              </div>
+
+              <div className="ov-kl-text-box">
+                <span
+                  className="ov-kl-label"
+                  style={{
+                    fontSize: `${klFontSize}px`,
+                    color: klTextColor,
+                  }}
+                >
+                  NEW KILL LEADER
+                </span>
+              </div>
+            </div>
+
+            {editable && selectedId === 'newKillLeader' && (
+              <div
+                className="ov-resize-handle"
+                title="Drag to resize New Kill Leader box"
+                onPointerDown={(e) =>
+                  handleResizePointerDown(e, 'widget', 'newKillLeader', klGeom)
+                }
+              />
+            )}
+          </div>
+        )}
+
+        {/* 8. Full-Screen Opaque Blackout Backdrop */}
         {showBlackBackdrop && !editable && (
           <div className="ov-match-end-blackout" aria-hidden="true" />
         )}

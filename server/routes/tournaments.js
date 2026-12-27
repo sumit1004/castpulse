@@ -929,6 +929,11 @@ router.post('/:id/next-match', authenticateToken, async (req, res) => {
         [nextMatchNum, nextMapName, nextMatchLabel, tournament.id]
       );
 
+      await tx.execute(
+        'DELETE FROM match_kill_leader_state WHERE tournament_id = ? AND match_number >= ?',
+        [tournament.id, nextMatchNum]
+      );
+
       // Reset ONLY per-match fields; preserve Champion Rush qualification permanently
       await tx.execute(
         `UPDATE match_teams SET
@@ -1174,6 +1179,7 @@ router.post('/:id/reset-points', authenticateToken, requireOrganizerOrAdmin, asy
       await tx.execute('DELETE FROM match_results WHERE tournament_id = ?', [id]);
       await tx.execute('DELETE FROM prediction_snapshots WHERE tournament_id = ?', [id]);
       await tx.execute('DELETE FROM player_lifecycle_events WHERE tournament_id = ?', [id]);
+      await tx.execute('DELETE FROM match_kill_leader_state WHERE tournament_id = ?', [id]);
 
       await tx.execute(
         `UPDATE match_teams SET
@@ -1358,6 +1364,42 @@ router.patch('/:id/victory-animation', authenticateToken, async (req, res) => {
   } catch (error) {
     logger.error('TOGGLE_VICTORY_ANIM_ERROR', { message: error.message });
     res.status(500).json({ error: 'Failed to update victory animation setting' });
+  }
+});
+
+// Persist New Kill Leader Animation Toggle via REST
+router.patch('/:id/kill-leader', authenticateToken, async (req, res) => {
+  try {
+    const id = toPositiveInt(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid tournament ID' });
+
+    if (req.user.role === 'crew_member' && !req.user.permissions?.can_manage_overlay) {
+      return res.status(403).json({ error: 'Permission denied: can_manage_overlay required' });
+    }
+
+    const ownerId = req.effectiveOrgOwnerId || req.user.id;
+    const tournament = await queryOne(
+      'SELECT * FROM tournaments WHERE id = ? AND user_id = ?',
+      [id, ownerId]
+    );
+    if (!tournament) {
+      return res.status(404).json({ error: 'Tournament not found' });
+    }
+
+    const enabled = parseBool(req.body?.enabled, true);
+    await execute('UPDATE tournaments SET kill_leader_enabled = ? WHERE id = ?', [enabled, id]);
+
+    const roomState = getOrCreateRoomState(tournament.stream_key);
+    roomState.controls.killLeaderEnabled = enabled;
+
+    const roomName = `stream_${tournament.stream_key}`;
+    io.to(roomName).emit('kill_leader_toggled', { killLeaderEnabled: enabled });
+    io.to(roomName).emit('overlay_controls_updated', roomState.controls);
+
+    res.json({ success: true, kill_leader_enabled: enabled });
+  } catch (error) {
+    logger.error('TOGGLE_KILL_LEADER_ERROR', { message: error.message });
+    res.status(500).json({ error: 'Failed to update New Kill Leader setting' });
   }
 });
 

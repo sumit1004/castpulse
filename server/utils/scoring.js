@@ -22,6 +22,10 @@ export function serializeTournamentMeta(tournament) {
     tournament.victory_animation_enabled === null || tournament.victory_animation_enabled === undefined
       ? true
       : Boolean(tournament.victory_animation_enabled);
+  const killLeaderEnabled =
+    tournament.kill_leader_enabled === null || tournament.kill_leader_enabled === undefined
+      ? true
+      : Boolean(tournament.kill_leader_enabled);
   const predictionEnabled =
     tournament.prediction_enabled === null || tournament.prediction_enabled === undefined
       ? true
@@ -39,6 +43,7 @@ export function serializeTournamentMeta(tournament) {
       ? Number(tournament.champion_rush_target)
       : null,
     victory_animation_enabled: victoryAnimEnabled,
+    kill_leader_enabled: killLeaderEnabled,
     prediction_enabled: predictionEnabled,
     respawn_enabled: respawnEnabled,
     champion_team_id: tournament.champion_team_id ? Number(tournament.champion_team_id) : null,

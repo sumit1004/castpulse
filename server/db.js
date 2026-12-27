@@ -110,6 +110,9 @@ async function initializeSchema() {
   // Ensure CastPulse V2.5 authoritative 3-state player lifecycle columns & event table exist safely
   await migrateV25PlayerLifecycle(pool);
 
+  // Ensure CastPulse dynamic New Kill Leader tracking table & tournament toggle exist safely
+  await migrateV30KillLeader(pool);
+
   // Auto-seed Super Admin if not already present
   await seedSuperAdmin(pool);
 
@@ -594,6 +597,52 @@ export async function migrateV25PlayerLifecycle(targetPool = pool) {
     console.log('CastPulse V2.5 player lifecycle schema verified and migrated');
   } catch (err) {
     console.error('CastPulse V2.5 migration notice:', err.message);
+  }
+}
+
+export async function migrateV30KillLeader(targetPool = pool) {
+  try {
+    const [tCols] = await targetPool.query('SHOW COLUMNS FROM tournaments');
+    const tColNames = tCols.map((c) => c.Field);
+    if (!tColNames.includes('kill_leader_enabled')) {
+      const afterCol = tColNames.includes('kill_milestone_enabled')
+        ? 'kill_milestone_enabled'
+        : 'victory_animation_enabled';
+      await targetPool.query(
+        `ALTER TABLE tournaments ADD COLUMN kill_leader_enabled BOOLEAN NOT NULL DEFAULT TRUE AFTER ${afterCol}`
+      );
+      if (tColNames.includes('kill_milestone_enabled')) {
+        await targetPool.query(
+          'UPDATE tournaments SET kill_leader_enabled = kill_milestone_enabled'
+        );
+      }
+    }
+
+    if (tColNames.includes('kill_milestone_enabled')) {
+      await targetPool.query('ALTER TABLE tournaments DROP COLUMN kill_milestone_enabled');
+    }
+
+    await targetPool.query('DROP TABLE IF EXISTS match_kill_milestones');
+
+    await targetPool.query(`
+      CREATE TABLE IF NOT EXISTS match_kill_leader_state (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        tournament_id INT NOT NULL,
+        match_number INT NOT NULL,
+        match_generation INT NOT NULL DEFAULT 1,
+        leader_team_id INT NULL,
+        highest_kills INT NOT NULL DEFAULT 0,
+        event_seq INT NOT NULL DEFAULT 0,
+        last_event_id VARCHAR(80) NULL,
+        state_version INT NOT NULL DEFAULT 1,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_mkls_tourney_match (tournament_id, match_number),
+        FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE,
+        FOREIGN KEY (leader_team_id) REFERENCES match_teams(id) ON DELETE SET NULL
+      )
+    `);
+  } catch (err) {
+    console.error('CastPulse kill leader migration notice:', err.message);
   }
 }
 

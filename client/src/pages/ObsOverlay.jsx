@@ -28,6 +28,7 @@ const ObsOverlay = () => {
   const [overallStandings, setOverallStandings] = useState([]);
   const [prediction, setPrediction] = useState(null);
   const [victoryAnimationEnabled, setVictoryAnimationEnabled] = useState(true);
+  const [killLeaderEnabled, setKillLeaderEnabled] = useState(true);
   const [widgetVisibility, setWidgetVisibility] = useState({
     hideAll: false,
     autoTop4Mode: true,
@@ -47,16 +48,22 @@ const ObsOverlay = () => {
 
   const {
     activeElimination,
+    activeKillLeader,
     activeVictory,
     showBlackBackdrop,
     hideOrdinaryHud,
     enqueueElimination,
+    enqueueKillLeader,
+    cancelKillLeader,
     enqueueVictory,
     syncMatchEndingFromServer,
     clearAllAnimations,
   } = useBroadcastAnimationQueue(
     victoryAnimationEnabled,
-    template?.layout_geometry?.eliminationBanner?.durationMs
+    template?.layout_geometry?.eliminationBanner?.durationMs,
+    killLeaderEnabled,
+    template?.layout_geometry?.newKillLeader?.durationMs,
+    tournament?.current_match_number
   );
 
   const refreshOverlaySnapshot = useCallback(() => {
@@ -71,6 +78,9 @@ const ObsOverlay = () => {
           setStageLabel(data.tournament.stage_label || 'GRAND FINALS');
           if (data.tournament.victory_animation_enabled !== undefined) {
             setVictoryAnimationEnabled(Boolean(data.tournament.victory_animation_enabled));
+          }
+          if (data.tournament.kill_leader_enabled !== undefined) {
+            setKillLeaderEnabled(Boolean(data.tournament.kill_leader_enabled));
           }
         }
         if (data.template) {
@@ -205,6 +215,20 @@ const ObsOverlay = () => {
       enqueueElimination(data);
     });
 
+    socket.on('kill_leader_animation', (data) => {
+      enqueueKillLeader(data);
+    });
+
+    socket.on('kill_leader_cancelled', (data) => {
+      cancelKillLeader(data);
+    });
+
+    socket.on('kill_leader_toggled', (data) => {
+      if (data?.killLeaderEnabled !== undefined) {
+        setKillLeaderEnabled(Boolean(data.killLeaderEnabled));
+      }
+    });
+
     socket.on('match_champion_reveal', (champTeam) => {
       enqueueVictory(champTeam);
     });
@@ -248,6 +272,9 @@ const ObsOverlay = () => {
         if (controls.victoryAnimationEnabled !== undefined) {
           setVictoryAnimationEnabled(Boolean(controls.victoryAnimationEnabled));
         }
+        if (controls.killLeaderEnabled !== undefined) {
+          setKillLeaderEnabled(Boolean(controls.killLeaderEnabled));
+        }
         if (controls.hideAll === false) {
           clearAllAnimations();
         }
@@ -270,6 +297,9 @@ const ObsOverlay = () => {
         });
         if (controls.victoryAnimationEnabled !== undefined) {
           setVictoryAnimationEnabled(Boolean(controls.victoryAnimationEnabled));
+        }
+        if (controls.killLeaderEnabled !== undefined) {
+          setKillLeaderEnabled(Boolean(controls.killLeaderEnabled));
         }
       }
     });
@@ -295,7 +325,7 @@ const ObsOverlay = () => {
     return () => {
       socket.disconnect();
     };
-  }, [streamKey, refreshOverlaySnapshot, enqueueElimination, enqueueVictory, syncMatchEndingFromServer, clearAllAnimations]);
+  }, [streamKey, refreshOverlaySnapshot, enqueueElimination, enqueueKillLeader, cancelKillLeader, enqueueVictory, syncMatchEndingFromServer, clearAllAnimations]);
 
   const effectiveTransparent = isObsMode || bgMode === 'transparent';
 
@@ -329,6 +359,7 @@ const ObsOverlay = () => {
         matchLabel={matchLabel}
         stageLabel={stageLabel}
         eliminationBanner={activeElimination}
+        newKillLeaderBanner={activeKillLeader}
         winnerBanner={activeVictory}
         prediction={prediction}
         showBlackBackdrop={showBlackBackdrop}

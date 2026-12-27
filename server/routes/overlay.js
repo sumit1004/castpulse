@@ -58,6 +58,10 @@ router.get('/:streamKey', async (req, res) => {
           tournament.victory_animation_enabled === null || tournament.victory_animation_enabled === undefined
             ? true
             : Boolean(tournament.victory_animation_enabled),
+        kill_leader_enabled:
+          tournament.kill_leader_enabled === null || tournament.kill_leader_enabled === undefined
+            ? true
+            : Boolean(tournament.kill_leader_enabled),
         prediction_enabled:
           tournament.prediction_enabled === null || tournament.prediction_enabled === undefined
             ? true

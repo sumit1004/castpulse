@@ -93,6 +93,7 @@ const ControlPanel = () => {
   };
 
   const [victoryAnimationEnabled, setVictoryAnimationEnabled] = useState(true);
+  const [killLeaderEnabled, setKillLeaderEnabled] = useState(true);
   const [predictionEnabled, setPredictionEnabled] = useState(true);
   const [livePrediction, setLivePrediction] = useState(null);
   const [widgetVisibility, setWidgetVisibility] = useState({
@@ -145,16 +146,22 @@ const ControlPanel = () => {
 
   const {
     activeElimination,
+    activeKillLeader,
     activeVictory,
     showBlackBackdrop,
     hideOrdinaryHud,
     enqueueElimination,
+    enqueueKillLeader,
+    cancelKillLeader,
     enqueueVictory,
     syncMatchEndingFromServer,
     clearAllAnimations,
   } = useBroadcastAnimationQueue(
     victoryAnimationEnabled,
-    overlayTemplate?.layout_geometry?.eliminationBanner?.durationMs
+    overlayTemplate?.layout_geometry?.eliminationBanner?.durationMs,
+    killLeaderEnabled,
+    overlayTemplate?.layout_geometry?.newKillLeader?.durationMs,
+    tournament?.current_match_number
   );
 
   const {
@@ -166,6 +173,7 @@ const ControlPanel = () => {
     toggleTeamEliminated,
     updateOverlayControls,
     toggleVictoryAnimation,
+    toggleKillLeader,
     toggleWinPrediction,
     sendPlayerLifecycleAction,
     syncTimer,
@@ -197,6 +205,9 @@ const ControlPanel = () => {
         setStageLabel(t.stage_label || 'GRAND FINALS');
         if (t.victory_animation_enabled !== undefined) {
           setVictoryAnimationEnabled(Boolean(t.victory_animation_enabled));
+        }
+        if (t.kill_leader_enabled !== undefined) {
+          setKillLeaderEnabled(Boolean(t.kill_leader_enabled));
         }
         if (t.prediction_enabled !== undefined) {
           setPredictionEnabled(Boolean(t.prediction_enabled));
@@ -237,6 +248,20 @@ const ControlPanel = () => {
 
     const handleTeamEliminatedAnim = (data) => {
       enqueueElimination(data);
+    };
+
+    const handleKillLeaderAnim = (data) => {
+      enqueueKillLeader(data);
+    };
+
+    const handleKillLeaderCancelled = (data) => {
+      cancelKillLeader(data);
+    };
+
+    const handleKillLeaderToggled = (data) => {
+      if (data?.killLeaderEnabled !== undefined) {
+        setKillLeaderEnabled(Boolean(data.killLeaderEnabled));
+      }
     };
 
     const handleChampionReveal = (champTeam) => {
@@ -357,6 +382,9 @@ const ControlPanel = () => {
         if (controls.victoryAnimationEnabled !== undefined) {
           setVictoryAnimationEnabled(Boolean(controls.victoryAnimationEnabled));
         }
+        if (controls.killLeaderEnabled !== undefined) {
+          setKillLeaderEnabled(Boolean(controls.killLeaderEnabled));
+        }
         if (controls.predictionEnabled !== undefined) {
           setPredictionEnabled(Boolean(controls.predictionEnabled));
         }
@@ -389,6 +417,9 @@ const ControlPanel = () => {
       }
       if (updatedControls.victoryAnimationEnabled !== undefined) {
         setVictoryAnimationEnabled(Boolean(updatedControls.victoryAnimationEnabled));
+      }
+      if (updatedControls.killLeaderEnabled !== undefined) {
+        setKillLeaderEnabled(Boolean(updatedControls.killLeaderEnabled));
       }
       if (updatedControls.predictionEnabled !== undefined) {
         setPredictionEnabled(Boolean(updatedControls.predictionEnabled));
@@ -427,6 +458,9 @@ const ControlPanel = () => {
     const unsubscribeMatchUpdated = on('match_updated', handleMatchUpdated);
     const unsubscribeChamp = on('match_champion_reveal', handleChampionReveal);
     const unsubscribeElim = on('team_eliminated_animation', handleTeamEliminatedAnim);
+    const unsubscribeKillLeader = on('kill_leader_animation', handleKillLeaderAnim);
+    const unsubscribeKillLeaderCancel = on('kill_leader_cancelled', handleKillLeaderCancelled);
+    const unsubscribeKillLeaderToggle = on('kill_leader_toggled', handleKillLeaderToggled);
     const unsubscribeTourneyUpdated = on('tournament_updated', handleTournamentUpdated);
     const unsubscribeCompleted = on('tournament_completed', handleTournamentCompleted);
     const unsubscribeReset = on('tournament_points_reset', handlePointsReset);
@@ -452,6 +486,9 @@ const ControlPanel = () => {
       unsubscribeMatchUpdated();
       unsubscribeChamp();
       unsubscribeElim();
+      unsubscribeKillLeader();
+      unsubscribeKillLeaderCancel();
+      unsubscribeKillLeaderToggle();
       unsubscribeTourneyUpdated();
       unsubscribeCompleted();
       unsubscribeReset();
@@ -471,7 +508,7 @@ const ControlPanel = () => {
       }
       leaveMatch(tournament.stream_key);
     };
-  }, [tournament?.stream_key, socket, connected, enqueueElimination, enqueueVictory, clearAllAnimations]);
+  }, [tournament?.stream_key, socket, connected, enqueueElimination, enqueueKillLeader, cancelKillLeader, enqueueVictory, clearAllAnimations]);
 
   // STRICTLY LOCKED SLOT ORDER: Never re-sort operator rows by kills/points
   const lockedTeams = useMemo(() => {
@@ -1022,6 +1059,24 @@ const ControlPanel = () => {
         await tournamentsApi.toggleVictoryAnimation(tournament.id, next);
       } catch (err) {
         showToast('error', err.response?.data?.error || 'Failed to persist victory animation setting');
+      }
+    }
+  };
+
+  const handleToggleKillLeader = async () => {
+    if (!permissions.can_manage_overlay) {
+      alert('Permission Denied: You do not have permission to control New Kill Leader animations.');
+      return;
+    }
+    const next = !killLeaderEnabled;
+    setKillLeaderEnabled(next);
+    if (connected && tournament?.stream_key) {
+      toggleKillLeader(tournament.stream_key, next);
+    } else if (tournament?.id) {
+      try {
+        await tournamentsApi.toggleKillLeader(tournament.id, next);
+      } catch (err) {
+        showToast('error', err.response?.data?.error || 'Failed to persist New Kill Leader setting');
       }
     }
   };
@@ -1584,6 +1639,7 @@ const ControlPanel = () => {
                 matchLabel={`GAME ${String(tournament.current_match_number || 1).padStart(2, '0')}`}
                 stageLabel={(tournament.current_map_name || tournament.tournament_name || 'ERANGEL').toUpperCase()}
                 eliminationBanner={activeElimination}
+                newKillLeaderBanner={activeKillLeader}
                 winnerBanner={activeVictory}
                 prediction={livePrediction}
                 showBlackBackdrop={showBlackBackdrop}
@@ -1669,6 +1725,25 @@ const ControlPanel = () => {
               <span>Booyah / Chicken Dinner Animation</span>
               <span className={`cp-toggle-pill ${victoryAnimationEnabled ? 'is-on' : 'is-off'}`}>
                 {victoryAnimationEnabled ? 'ON' : 'OFF'}
+              </span>
+            </button>
+
+            {/* Compact New Kill Leader Animation ON/OFF Toggle */}
+            <button
+              type="button"
+              onClick={handleToggleKillLeader}
+              className={`trigger-switch-btn cp-victory-anim-toggle ${killLeaderEnabled ? 'is-on' : 'is-off'}`}
+              disabled={!permissions.can_manage_overlay}
+              style={{ opacity: permissions.can_manage_overlay ? 1 : 0.45, cursor: permissions.can_manage_overlay ? 'pointer' : 'not-allowed' }}
+              title={
+                permissions.can_manage_overlay
+                  ? 'Toggle Automatic New Kill Leader Broadcast Animations (Leader tracking stays active)'
+                  : 'Disabled: Requires Overlay permission'
+              }
+            >
+              <span>New Kill Leader Animation</span>
+              <span className={`cp-toggle-pill ${killLeaderEnabled ? 'is-on' : 'is-off'}`}>
+                {killLeaderEnabled ? 'ON' : 'OFF'}
               </span>
             </button>
 

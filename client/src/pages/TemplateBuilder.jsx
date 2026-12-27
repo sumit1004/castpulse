@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { templatesApi, tournamentsApi, orgApi } from '../api/client';
 import OverlayRenderer, {
   DEFAULT_LAYOUT_GEOMETRY,
+  resolveKillLeaderGeometry,
   resolveAssetUrl,
   isElementOutOfBounds,
   computeLeaderboardBoundsInfo,
@@ -78,6 +79,7 @@ const NINE_POINTS = [
 const WIDGET_META = [
   { key: 'leaderboard', label: 'Leaderboard' },
   { key: 'eliminationBanner', label: 'Elimination Graphic' },
+  { key: 'newKillLeader', label: 'New Kill Leader' },
   { key: 'telemetryBar', label: 'Telemetry Bar' },
   { key: 'top4Box', label: 'Top-4 Squads' },
   { key: 'matchRibbon', label: 'Match Ribbon' },
@@ -135,17 +137,21 @@ const TemplateBuilder = () => {
   const [uploadingBgs, setUploadingBgs] = useState(false);
   const [bgDragOver, setBgDragOver] = useState(false);
 
-  // Elimination & Roster Preview State (local simulation only, never hits backend/Socket.IO)
+  // Elimination, Leaderboard & New Kill Leader Preview State (local simulation only, never hits backend/Socket.IO)
   const [elimPreviewPresetId, setElimPreviewPresetId] = useState('sample-landscape');
   const [realTournamentTeams, setRealTournamentTeams] = useState([]);
   const [activeTournament, setActiveTournament] = useState(null);
   const [organization, setOrganization] = useState(null);
   const [lbPreviewMode, setLbPreviewMode] = useState('bgmi16'); // 'ff12' | 'bgmi16' | 'tournament'
   const [previewLbHidden, setPreviewLbHidden] = useState(false);
+  const [simEliminatedIds, setSimEliminatedIds] = useState([]);
   const [wpPreviewCount, setWpPreviewCount] = useState(4);
   const [wpSampleTeams, setWpSampleTeams] = useState(DEFAULT_WP_SAMPLES);
   const [isPreviewAnimating, setIsPreviewAnimating] = useState(false);
   const previewAnimTimerRef = useRef(null);
+  const [klPreviewPresetId, setKlPreviewPresetId] = useState('sample-landscape');
+  const [isKlPreviewAnimating, setIsKlPreviewAnimating] = useState(false);
+  const klAnimTimerRef = useRef(null);
 
   const [formData, setFormData] = useState(INITIAL_FORM_STATE);
   const [extraImageFiles, setExtraImageFiles] = useState({});
@@ -200,6 +206,7 @@ const TemplateBuilder = () => {
     loadInitialData();
     return () => {
       if (previewAnimTimerRef.current) clearTimeout(previewAnimTimerRef.current);
+      if (klAnimTimerRef.current) clearTimeout(klAnimTimerRef.current);
     };
   }, []);
 
@@ -368,6 +375,57 @@ const TemplateBuilder = () => {
     previewAnimTimerRef.current = setTimeout(() => {
       setIsPreviewAnimating(false);
     }, dur + 150);
+  };
+
+  const activeKlPreviewData = useMemo(() => {
+    if (klPreviewPresetId.startsWith('real_')) {
+      const tid = parseInt(klPreviewPresetId.replace('real_', ''), 10);
+      const real = realTournamentTeams.find((t) => t.id === tid);
+      if (real) {
+        return {
+          eventId: `kl-preview-real-${real.id}`,
+          teamId: real.id,
+          teamLogoUrl: real.team_logo_url,
+        };
+      }
+    }
+    const preset =
+      SAMPLE_ELIMINATION_PRESETS.find((p) => p.id === klPreviewPresetId) ||
+      SAMPLE_ELIMINATION_PRESETS[0];
+    return {
+      eventId: `kl-preview-${preset.id}`,
+      teamId: 998,
+      teamLogoUrl: preset.teamLogoUrl,
+    };
+  }, [klPreviewPresetId, realTournamentTeams]);
+
+  const handlePlayKillLeaderPreview = () => {
+    if (klAnimTimerRef.current) clearTimeout(klAnimTimerRef.current);
+    setActiveWidget('newKillLeader');
+    setSelectedCanvasId('newKillLeader');
+    updateWidgetGeometry('newKillLeader', { visible: true }, false);
+    setIsKlPreviewAnimating(false);
+    requestAnimationFrame(() => {
+      setIsKlPreviewAnimating(true);
+    });
+    const dur = Number(formData.layout_geometry.newKillLeader?.durationMs) || 2500;
+    klAnimTimerRef.current = setTimeout(() => {
+      setIsKlPreviewAnimating(false);
+    }, dur + 150);
+  };
+
+  const handleSimulateLbRowElimination = () => {
+    const simSet = new Set(simEliminatedIds);
+    const activeCandidates = previewTeams.filter((t) => !t.is_eliminated && !simSet.has(Number(t.id)));
+    if (activeCandidates.length <= 1) {
+      setSimEliminatedIds([]);
+      return;
+    }
+    // Prefer simulating a Champion Rush qualified or upper-mid team so crown & row FLIP movement are clearly visible
+    const target = activeCandidates.find((t) => t.champion_rush_qualified) || activeCandidates[Math.min(2, activeCandidates.length - 1)];
+    if (target) {
+      setSimEliminatedIds((prev) => [...prev, Number(target.id)]);
+    }
   };
 
   const applyThemePreset = (theme) => {
@@ -563,6 +621,7 @@ const TemplateBuilder = () => {
           ...DEFAULT_LAYOUT_GEOMETRY.eliminationBanner,
           ...(geom.eliminationBanner || {}),
         },
+        newKillLeader: resolveKillLeaderGeometry(geom),
       },
       extra_elements: Array.isArray(template.extra_elements) ? template.extra_elements : [],
     });
@@ -650,7 +709,7 @@ const TemplateBuilder = () => {
   const selectedExtra = formData.extra_elements.find((el) => el.id === selectedCanvasId) || null;
   const currentWidgetGeom = formData.layout_geometry[activeWidget] || {};
 
-  const previewTeams = useMemo(() => {
+  const basePreviewTeams = useMemo(() => {
     if (lbPreviewMode === 'tournament' && Array.isArray(activeTournament?.teams) && activeTournament.teams.length > 0) {
       return activeTournament.teams;
     }
@@ -659,6 +718,31 @@ const TemplateBuilder = () => {
     }
     return MOCK_TEAMS_16;
   }, [lbPreviewMode, activeTournament]);
+
+  const previewTeams = useMemo(() => {
+    if (simEliminatedIds.length === 0) return basePreviewTeams;
+    const simSet = new Set(simEliminatedIds);
+    return basePreviewTeams.map((t) =>
+      simSet.has(Number(t.id))
+        ? {
+            ...t,
+            is_eliminated: true,
+            p1_alive: false,
+            p2_alive: false,
+            p3_alive: false,
+            p4_alive: false,
+            p1_knocked: false,
+            p2_knocked: false,
+            p3_knocked: false,
+            p4_knocked: false,
+            p1_status: 'ELIMINATED',
+            p2_status: 'ELIMINATED',
+            p3_status: 'ELIMINATED',
+            p4_status: 'ELIMINATED',
+          }
+        : t
+    );
+  }, [basePreviewTeams, simEliminatedIds]);
 
   const lbBoundsInfo = useMemo(
     () =>
@@ -1105,6 +1189,7 @@ const TemplateBuilder = () => {
                     showMatchRibbon: formData.layout_geometry.matchRibbon.visible,
                     showTournamentPill: formData.layout_geometry.tournamentPill.visible,
                     showEliminationBanner: formData.layout_geometry.eliminationBanner.visible,
+                    showNewKillLeader: formData.layout_geometry.newKillLeader.visible,
                     showExtraGraphics: true,
                     showTotalPts: formData.show_total_pts,
                   }}
@@ -1121,8 +1206,18 @@ const TemplateBuilder = () => {
                   onResizeElement={handleCanvasResize}
                   previewBackground={activePreviewBackground}
                   showGrid={showGrid}
-                  previewElimination={activeElimPreviewData}
+                  previewElimination={
+                    selectedCanvasId === 'newKillLeader' || activeWidget === 'newKillLeader' || isKlPreviewAnimating
+                      ? null
+                      : activeElimPreviewData
+                  }
                   isPreviewAnimating={isPreviewAnimating}
+                  previewNewKillLeader={
+                    selectedCanvasId === 'newKillLeader' || activeWidget === 'newKillLeader' || isKlPreviewAnimating
+                      ? activeKlPreviewData
+                      : null
+                  }
+                  isNewKillLeaderPreviewAnimating={isKlPreviewAnimating}
                   previewPrediction={computedPreviewPrediction}
                   previewLbHidden={previewLbHidden}
                 />
@@ -1582,14 +1677,36 @@ const TemplateBuilder = () => {
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setPreviewLbHidden((h) => !h)}
-                      className="studio-btn-secondary"
-                      style={{ width: '100%', padding: '6px 10px', fontSize: '0.72rem' }}
-                    >
-                      {previewLbHidden ? 'Preview Leaderboard: Slide In' : 'Preview Leaderboard: Slide Out'}
-                    </button>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewLbHidden((h) => !h)}
+                        className="studio-btn-secondary"
+                        style={{ flex: 1, padding: '6px 8px', fontSize: '0.7rem' }}
+                      >
+                        {previewLbHidden ? 'Slide In' : 'Slide Out'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSimulateLbRowElimination}
+                        className="btn-esports"
+                        style={{ flex: 1, padding: '6px 8px', fontSize: '0.7rem' }}
+                        title="Simulate a team elimination highlight & smooth FLIP row reorder using sample data"
+                      >
+                        Simulate Row Elim
+                      </button>
+                    </div>
+
+                    {simEliminatedIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSimEliminatedIds([])}
+                        className="studio-btn-secondary"
+                        style={{ width: '100%', padding: '5px 10px', fontSize: '0.7rem' }}
+                      >
+                        Reset Simulated Eliminations ({simEliminatedIds.length})
+                      </button>
+                    )}
 
                     <label className="auto-top4-row">
                       <input
@@ -2109,6 +2226,181 @@ const TemplateBuilder = () => {
                       style={{ width: '100%', padding: '8px 12px', fontSize: '0.78rem' }}
                     >
                       {isPreviewAnimating ? 'Playing Elimination Animation...' : 'Preview Elimination Animation'}
+                    </button>
+                  </>
+                )}
+
+                {activeWidget === 'newKillLeader' && (
+                  <>
+                    <div className="slider-card">
+                      <div className="slider-card-head">
+                        <span>Graphic Width</span>
+                        <span className="mono-val">{currentWidgetGeom.width ?? 440}px</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="280"
+                        max="820"
+                        step="10"
+                        value={currentWidgetGeom.width ?? 440}
+                        onChange={(e) => updateWidgetGeometry('newKillLeader', { width: Number(e.target.value) })}
+                        className="studio-range"
+                      />
+                    </div>
+
+                    <div className="coord-grid-2">
+                      <label className="coord-field">
+                        <span>Height (px)</span>
+                        <input
+                          type="number"
+                          min="56"
+                          max="160"
+                          value={currentWidgetGeom.height ?? 84}
+                          onChange={(e) =>
+                            updateWidgetGeometry('newKillLeader', {
+                              height: Math.max(56, Math.min(160, Number(e.target.value) || 84)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                      <label className="coord-field">
+                        <span>Logo Size (px)</span>
+                        <input
+                          type="number"
+                          min="28"
+                          max="96"
+                          value={currentWidgetGeom.logoSize ?? 52}
+                          onChange={(e) =>
+                            updateWidgetGeometry('newKillLeader', {
+                              logoSize: Math.max(28, Math.min(96, Number(e.target.value) || 52)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="coord-grid-2">
+                      <label className="coord-field">
+                        <span>Text Font Size</span>
+                        <input
+                          type="number"
+                          min="14"
+                          max="44"
+                          value={currentWidgetGeom.fontSize ?? 24}
+                          onChange={(e) =>
+                            updateWidgetGeometry('newKillLeader', {
+                              fontSize: Math.max(14, Math.min(44, Number(e.target.value) || 24)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                      <label className="coord-field">
+                        <span>Duration (ms)</span>
+                        <input
+                          type="number"
+                          min="1500"
+                          max="6000"
+                          step="100"
+                          value={currentWidgetGeom.durationMs ?? 2500}
+                          onChange={(e) =>
+                            updateWidgetGeometry('newKillLeader', {
+                              durationMs: Math.max(1500, Math.min(6000, Number(e.target.value) || 2500)),
+                            })
+                          }
+                          className="coord-input"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="slider-card">
+                      <div className="slider-card-head">
+                        <span>Background Opacity</span>
+                        <span className="mono-val">
+                          {Math.round((currentWidgetGeom.bgOpacity ?? 0.94) * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min="0.3"
+                        max="1"
+                        step="0.02"
+                        value={currentWidgetGeom.bgOpacity ?? 0.94}
+                        onChange={(e) =>
+                          updateWidgetGeometry('newKillLeader', { bgOpacity: Number(e.target.value) })
+                        }
+                        className="studio-range"
+                      />
+                    </div>
+
+                    <div className="color-pickers-list">
+                      <label className="color-picker-row">
+                        <span>Background Color</span>
+                        <div className="color-picker-right">
+                          <span className="color-hex-code">{currentWidgetGeom.bgColor || '#0e1018'}</span>
+                          <input
+                            type="color"
+                            value={currentWidgetGeom.bgColor || '#0e1018'}
+                            onChange={(e) => updateWidgetGeometry('newKillLeader', { bgColor: e.target.value })}
+                            className="color-native-input"
+                          />
+                        </div>
+                      </label>
+                      <label className="color-picker-row">
+                        <span>Text Color</span>
+                        <div className="color-picker-right">
+                          <span className="color-hex-code">{currentWidgetGeom.textColor || '#ffffff'}</span>
+                          <input
+                            type="color"
+                            value={currentWidgetGeom.textColor || '#ffffff'}
+                            onChange={(e) => updateWidgetGeometry('newKillLeader', { textColor: e.target.value })}
+                            className="color-native-input"
+                          />
+                        </div>
+                      </label>
+                      <label className="color-picker-row">
+                        <span>Accent Color</span>
+                        <div className="color-picker-right">
+                          <span className="color-hex-code">{currentWidgetGeom.accentColor || '#facc15'}</span>
+                          <input
+                            type="color"
+                            value={currentWidgetGeom.accentColor || '#facc15'}
+                            onChange={(e) => updateWidgetGeometry('newKillLeader', { accentColor: e.target.value })}
+                            className="color-native-input"
+                          />
+                        </div>
+                      </label>
+                    </div>
+
+                    <label className="coord-field" style={{ marginBottom: '10px' }}>
+                      <span>Example Team Logo</span>
+                      <select
+                        value={klPreviewPresetId}
+                        onChange={(e) => setKlPreviewPresetId(e.target.value)}
+                        className="coord-input"
+                      >
+                        {SAMPLE_ELIMINATION_PRESETS.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.label}
+                          </option>
+                        ))}
+                        {realTournamentTeams.map((rt) => (
+                          <option key={rt.id} value={`real_${rt.id}`}>
+                            {rt.team_name} [{rt.team_tag}]
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={handlePlayKillLeaderPreview}
+                      className="btn-esports"
+                      style={{ width: '100%', padding: '8px 12px', fontSize: '0.78rem' }}
+                    >
+                      {isKlPreviewAnimating ? 'Playing Animation...' : 'Preview Animation'}
                     </button>
                   </>
                 )}

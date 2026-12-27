@@ -134,6 +134,22 @@ export const SocketProvider = ({ children }) => {
       notifyListeners('victory_animation_toggled', data);
     });
 
+    newSocket.on('kill_leader_animation', (data) => {
+      notifyListeners('kill_leader_animation', data);
+    });
+
+    newSocket.on('kill_leader_cancelled', (data) => {
+      notifyListeners('kill_leader_cancelled', data);
+    });
+
+    newSocket.on('kill_leader_state_updated', (data) => {
+      notifyListeners('kill_leader_state_updated', data);
+    });
+
+    newSocket.on('kill_leader_toggled', (data) => {
+      notifyListeners('kill_leader_toggled', data);
+    });
+
     newSocket.on('prediction_updated', (data) => {
       notifyListeners('prediction_updated', data);
     });
@@ -261,6 +277,12 @@ export const SocketProvider = ({ children }) => {
     }
   }, [socket]);
 
+  const toggleKillLeader = useCallback((streamKey, enabled) => {
+    if (socket?.connected) {
+      socket.emit('toggle_kill_leader', { streamKey, enabled });
+    }
+  }, [socket]);
+
   const togglePlayerKnocked = useCallback((streamKey, teamId, playerIndex, isKnocked) => {
     if (socket?.connected) {
       socket.emit('toggle_player_knocked', { streamKey, teamId, playerIndex, isKnocked });
@@ -329,6 +351,7 @@ export const SocketProvider = ({ children }) => {
     declareMatchWinner,
     updateMatchMeta,
     toggleVictoryAnimation,
+    toggleKillLeader,
     togglePlayerKnocked,
     toggleWinPrediction,
     sendPlayerLifecycleAction,

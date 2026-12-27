@@ -128,6 +128,7 @@ export const tournamentsApi = {
   resetPoints: (id) => api.post(`/tournaments/${id}/reset-points`),
   reopen: (id) => api.post(`/tournaments/${id}/reopen`),
   toggleVictoryAnimation: (id, enabled) => api.patch(`/tournaments/${id}/victory-animation`, { enabled }),
+  toggleKillLeader: (id, enabled) => api.patch(`/tournaments/${id}/kill-leader`, { enabled }),
   togglePrediction: (id, enabled) => api.patch(`/tournaments/${id}/prediction`, { enabled }),
   toggleRespawn: (id, enabled) => api.patch(`/tournaments/${id}/respawn`, { enabled }),
   getPredictionStatus: (id) => api.get(`/tournaments/${id}/prediction/status`),

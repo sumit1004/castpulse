@@ -645,3 +645,185 @@ export async function applyPlayerLifecycleTransitionTx(
     elimResult,
   };
 }
+
+/**
+ * Evaluates and persists authoritative current-match New Kill Leader state inside the active scoring transaction:
+ * - No minimum threshold: first confirmed kill in the match (1+) establishes initial leader and triggers animation.
+ * - Includes all participating teams (including eliminated teams whose confirmed kills remain valid).
+ * - Incumbent leader increasing its own kills updates highest_kills without triggering a new animation.
+ * - Another team tying the incumbent retains the incumbent without triggering a new animation.
+ * - Another team surpassing the incumbent (strictly higher confirmed kills) becomes the new kill leader and triggers animation.
+ * - Negative scoring corrections recalculate authoritative state silently without triggering animations; if no unique leader exists and incumbent fell behind, clears leadership cleanly.
+ */
+export async function evaluateKillLeaderTx(tx, lockedTournament, updatedTeamId, delta) {
+  if (!lockedTournament) {
+    return { triggered: false, cancelled: false, state: null };
+  }
+  if (lockedTournament.status === 'completed' || Boolean(lockedTournament.champion_team_id)) {
+    return { triggered: false, cancelled: false, state: null };
+  }
+
+  const currentMatchNum = Number(lockedTournament.current_match_number) || 1;
+  const cleanUpdatedTeamId = updatedTeamId ? Number(updatedTeamId) : null;
+  const cleanDelta = Number(delta) || 0;
+
+  // Ensure authoritative row exists and lock it alongside current-match team kill counts
+  await tx.execute(
+    `INSERT IGNORE INTO match_kill_leader_state (
+      tournament_id, match_number, match_generation, leader_team_id, highest_kills, event_seq, last_event_id, state_version
+    ) VALUES (?, ?, 1, NULL, 0, 0, NULL, 1)`,
+    [lockedTournament.id, currentMatchNum]
+  );
+
+  const stateRow = await tx.queryOne(
+    `SELECT * FROM match_kill_leader_state
+     WHERE tournament_id = ? AND match_number = ?
+     FOR UPDATE`,
+    [lockedTournament.id, currentMatchNum]
+  );
+
+  const allTeams = await tx.query(
+    'SELECT * FROM match_teams WHERE tournament_id = ? ORDER BY slot_number ASC FOR UPDATE',
+    [lockedTournament.id]
+  );
+
+  const prevLeaderId = stateRow?.leader_team_id ? Number(stateRow.leader_team_id) : null;
+  const prevHighest = Number(stateRow?.highest_kills) || 0;
+  const prevSeq = Number(stateRow?.event_seq) || 0;
+  const prevVersion = Number(stateRow?.state_version) || 1;
+  const matchGeneration = Number(stateRow?.match_generation) || 1;
+
+  const maxKills = allTeams.reduce((max, t) => Math.max(max, Number(t.kills) || 0), 0);
+  const topTeams = maxKills > 0 ? allTeams.filter((t) => (Number(t.kills) || 0) === maxKills) : [];
+
+  let nextLeaderId = prevLeaderId;
+  let nextHighest = maxKills;
+  let nextSeq = prevSeq;
+  let nextEventId = stateRow?.last_event_id || null;
+  let triggered = false;
+  let cancelled = false;
+  let leaderTeamRow = null;
+
+  if (cleanDelta < 0) {
+    // Scoring correction: silently recalculate authoritative state without triggering a celebration
+    if (maxKills <= 0) {
+      nextLeaderId = null;
+      nextHighest = 0;
+    } else if (prevLeaderId && topTeams.some((t) => Number(t.id) === prevLeaderId)) {
+      nextLeaderId = prevLeaderId;
+    } else if (topTeams.length === 1) {
+      nextLeaderId = Number(topTeams[0].id);
+    } else {
+      // Ambiguous tie after a correction demoted the incumbent -> clear incumbent leadership until uniquely surpassed
+      nextLeaderId = null;
+    }
+
+    if (prevLeaderId && nextLeaderId !== prevLeaderId) {
+      cancelled = true;
+    }
+  } else if (cleanDelta > 0) {
+    if (maxKills <= 0) {
+      nextLeaderId = null;
+      nextHighest = 0;
+    } else if (prevLeaderId && topTeams.some((t) => Number(t.id) === prevLeaderId)) {
+      // Either incumbent added kills OR another team merely tied the incumbent -> retain incumbent, no animation
+      nextLeaderId = prevLeaderId;
+    } else if (topTeams.length === 1) {
+      // Strictly highest unique leading team (first kill of match, or surpassing previous leader / tie)
+      const winnerRow = topTeams[0];
+      nextLeaderId = Number(winnerRow.id);
+      if (nextLeaderId !== prevLeaderId) {
+        nextSeq = prevSeq + 1;
+        nextEventId = crypto.randomUUID();
+        triggered = true;
+        leaderTeamRow = winnerRow;
+      }
+    } else {
+      // Multiple teams tied without an active incumbent among them -> no unique leader yet
+      nextLeaderId = null;
+    }
+  } else {
+    // No kill delta
+    return {
+      triggered: false,
+      cancelled: false,
+      state: {
+        tournamentId: Number(lockedTournament.id),
+        matchNumber: currentMatchNum,
+        matchGeneration,
+        leaderTeamId: prevLeaderId,
+        highestKills: prevHighest,
+        eventSeq: prevSeq,
+        lastEventId: nextEventId,
+        stateVersion: prevVersion,
+      },
+    };
+  }
+
+  const stateChanged =
+    nextLeaderId !== prevLeaderId ||
+    nextHighest !== prevHighest ||
+    nextSeq !== prevSeq ||
+    nextEventId !== (stateRow?.last_event_id || null);
+
+  const nextVersion = stateChanged ? prevVersion + 1 : prevVersion;
+
+  if (stateChanged) {
+    await tx.execute(
+      `UPDATE match_kill_leader_state
+       SET leader_team_id = ?,
+           highest_kills = ?,
+           event_seq = ?,
+           last_event_id = ?,
+           state_version = ?
+       WHERE id = ?`,
+      [nextLeaderId, nextHighest, nextSeq, nextEventId, nextVersion, stateRow.id]
+    );
+  }
+
+  const nextState = {
+    tournamentId: Number(lockedTournament.id),
+    matchNumber: currentMatchNum,
+    matchGeneration,
+    leaderTeamId: nextLeaderId,
+    highestKills: nextHighest,
+    eventSeq: nextSeq,
+    lastEventId: nextEventId,
+    stateVersion: nextVersion,
+  };
+
+  let killLeaderPayload = null;
+  if (triggered && leaderTeamRow) {
+    const teamTag = resolveTeamTag(leaderTeamRow.team_name, leaderTeamRow.team_tag, leaderTeamRow.slot_number);
+    killLeaderPayload = {
+      eventId: nextEventId,
+      eventSeq: nextSeq,
+      stateVersion: nextVersion,
+      matchGeneration,
+      tournamentId: Number(lockedTournament.id),
+      matchNumber: currentMatchNum,
+      teamId: Number(leaderTeamRow.id),
+      slotNumber: Number(leaderTeamRow.slot_number),
+      teamTag,
+      teamLogoUrl: leaderTeamRow.team_logo_url || null,
+      kills: nextHighest,
+      updatedTeamId: cleanUpdatedTeamId,
+    };
+  }
+
+  return {
+    triggered,
+    cancelled,
+    state: nextState,
+    killLeaderPayload,
+    cancelPayload: cancelled
+      ? {
+          tournamentId: Number(lockedTournament.id),
+          matchNumber: currentMatchNum,
+          demotedTeamId: prevLeaderId,
+          newLeaderTeamId: nextLeaderId,
+          stateVersion: nextVersion,
+        }
+      : null,
+  };
+}
