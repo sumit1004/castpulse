@@ -8,6 +8,8 @@ export const GRAPHIC_KEYS = [
   'teamElimination',
   'newKillLeader',
   'mapIntro',
+  'teamLogoIntro',
+  'teamImageIntro',
   'victory',
   'winnerStats',
   'top3Performance',
@@ -38,6 +40,8 @@ export const DEFAULT_GRAPHICS_TIMING = {
   teamElimination: { enabled: true, triggerMode: 'auto', persistenceMode: 'timed', visibleDurationSec: 5, entryDurationMs: 380, exitDurationMs: 320, triggerDelaySec: 0, allowManualDismiss: true },
   newKillLeader: { enabled: true, triggerMode: 'auto', persistenceMode: 'timed', visibleDurationSec: 5, entryDurationMs: 360, exitDurationMs: 300, triggerDelaySec: 0, allowManualDismiss: true },
   mapIntro: { enabled: true, triggerMode: 'manual_auto', persistenceMode: 'timed', visibleDurationSec: 8, entryDurationMs: 650, exitDurationMs: 450, triggerDelaySec: 0, allowManualDismiss: true },
+  teamLogoIntro: { enabled: true, triggerMode: 'manual', persistenceMode: 'timed', visibleDurationSec: 5, entryDurationMs: 500, exitDurationMs: 400, triggerDelaySec: 0, allowManualDismiss: true },
+  teamImageIntro: { enabled: true, triggerMode: 'manual', persistenceMode: 'timed', visibleDurationSec: 5, entryDurationMs: 450, exitDurationMs: 400, triggerDelaySec: 0, allowManualDismiss: true },
   victory: { enabled: true, triggerMode: 'manual_auto', persistenceMode: 'timed', visibleDurationSec: 10, entryDurationMs: 600, exitDurationMs: 450, triggerDelaySec: 0, allowManualDismiss: true },
   winnerStats: { enabled: true, triggerMode: 'manual_auto', persistenceMode: 'timed', visibleDurationSec: 12, entryDurationMs: 550, exitDurationMs: 400, triggerDelaySec: 0.4, allowManualDismiss: true },
   top3Performance: { enabled: true, triggerMode: 'manual_auto', persistenceMode: 'timed', visibleDurationSec: 12, entryDurationMs: 550, exitDurationMs: 400, triggerDelaySec: 0.4, allowManualDismiss: true },
@@ -60,15 +64,33 @@ export function resolveServerGraphicsTiming(layoutGeometry = null) {
   for (const key of GRAPHIC_KEYS) {
     const fb = DEFAULT_GRAPHICS_TIMING[key];
     const raw = saved[key] || {};
+    const legacyPatch = {};
+    if (key === 'teamLogoIntro') {
+      if (raw.enabled === undefined && layoutGeometry?.teamLogoIntro?.enabled !== undefined) {
+        legacyPatch.enabled = Boolean(layoutGeometry.teamLogoIntro.enabled);
+      }
+      if (raw.visibleDurationSec === undefined && layoutGeometry?.teamLogoIntro?.durationMs) {
+        legacyPatch.visibleDurationSec = Math.max(2, Number(layoutGeometry.teamLogoIntro.durationMs) / 1000);
+      }
+    } else if (key === 'teamImageIntro') {
+      if (raw.enabled === undefined && layoutGeometry?.teamImageIntro?.enabled !== undefined) {
+        legacyPatch.enabled = Boolean(layoutGeometry.teamImageIntro.enabled);
+      }
+      const legacyPageMs = layoutGeometry?.teamImageIntro?.pageDurationMs ?? layoutGeometry?.teamImageIntro?.durationMs;
+      if (raw.visibleDurationSec === undefined && legacyPageMs) {
+        legacyPatch.visibleDurationSec = Math.max(2, Number(legacyPageMs) / 1000);
+      }
+    }
+    const mergedRaw = { ...legacyPatch, ...raw };
     result[key] = {
-      enabled: raw.enabled !== undefined ? Boolean(raw.enabled) : fb.enabled,
-      triggerMode: TRIGGER_MODES.includes(raw.triggerMode) ? raw.triggerMode : fb.triggerMode,
-      persistenceMode: PERSISTENCE_MODES.includes(raw.persistenceMode) ? raw.persistenceMode : fb.persistenceMode,
-      visibleDurationSec: clampNum(raw.visibleDurationSec, 1, 120, fb.visibleDurationSec),
-      entryDurationMs: Math.round(clampNum(raw.entryDurationMs, 0, 3000, fb.entryDurationMs)),
-      exitDurationMs: Math.round(clampNum(raw.exitDurationMs, 0, 3000, fb.exitDurationMs)),
-      triggerDelaySec: clampNum(raw.triggerDelaySec, 0, 30, fb.triggerDelaySec),
-      allowManualDismiss: raw.allowManualDismiss !== undefined ? Boolean(raw.allowManualDismiss) : fb.allowManualDismiss,
+      enabled: mergedRaw.enabled !== undefined ? Boolean(mergedRaw.enabled) : fb.enabled,
+      triggerMode: TRIGGER_MODES.includes(mergedRaw.triggerMode) ? mergedRaw.triggerMode : fb.triggerMode,
+      persistenceMode: PERSISTENCE_MODES.includes(mergedRaw.persistenceMode) ? mergedRaw.persistenceMode : fb.persistenceMode,
+      visibleDurationSec: clampNum(mergedRaw.visibleDurationSec, 1, 120, fb.visibleDurationSec),
+      entryDurationMs: Math.round(clampNum(mergedRaw.entryDurationMs, 0, 3000, fb.entryDurationMs)),
+      exitDurationMs: Math.round(clampNum(mergedRaw.exitDurationMs, 0, 3000, fb.exitDurationMs)),
+      triggerDelaySec: clampNum(mergedRaw.triggerDelaySec, 0, 30, fb.triggerDelaySec),
+      allowManualDismiss: mergedRaw.allowManualDismiss !== undefined ? Boolean(mergedRaw.allowManualDismiss) : fb.allowManualDismiss,
     };
   }
   return result;

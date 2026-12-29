@@ -265,6 +265,23 @@ export function resolveGraphicsTiming(layoutGeometry = null) {
     if (key === 'mapIntro' && saved[key]?.visibleDurationSec === undefined && layoutGeometry?.mapIntro?.durationMs) {
       legacyPatch.visibleDurationSec = Math.max(2, Math.round(Number(layoutGeometry.mapIntro.durationMs) / 1000));
     }
+    if (key === 'teamLogoIntro') {
+      if (saved[key]?.enabled === undefined && layoutGeometry?.teamLogoIntro?.enabled !== undefined) {
+        legacyPatch.enabled = Boolean(layoutGeometry.teamLogoIntro.enabled);
+      }
+      if (saved[key]?.visibleDurationSec === undefined && layoutGeometry?.teamLogoIntro?.durationMs) {
+        legacyPatch.visibleDurationSec = Math.max(2, Number(layoutGeometry.teamLogoIntro.durationMs) / 1000);
+      }
+    }
+    if (key === 'teamImageIntro') {
+      if (saved[key]?.enabled === undefined && layoutGeometry?.teamImageIntro?.enabled !== undefined) {
+        legacyPatch.enabled = Boolean(layoutGeometry.teamImageIntro.enabled);
+      }
+      const legacyPageMs = layoutGeometry?.teamImageIntro?.pageDurationMs ?? layoutGeometry?.teamImageIntro?.durationMs;
+      if (saved[key]?.visibleDurationSec === undefined && legacyPageMs) {
+        legacyPatch.visibleDurationSec = Math.max(2, Number(legacyPageMs) / 1000);
+      }
+    }
     if (key === 'top3Performance' && saved[key]?.visibleDurationSec === undefined && layoutGeometry?.winnerStats?.durationMs) {
       legacyPatch.visibleDurationSec = Math.max(4, Math.round(Number(layoutGeometry.winnerStats.durationMs) / 1000));
     }

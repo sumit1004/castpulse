@@ -240,6 +240,16 @@ const mergeLayoutGeometry = (parsed) => {
       enabled: false,
       ...(src.winnerStats || {}),
     },
+    teamLogoIntro: {
+      enabled: true,
+      durationMs: 5000,
+      ...(src.teamLogoIntro || {}),
+    },
+    teamImageIntro: {
+      enabled: true,
+      pageDurationMs: 5000,
+      ...(src.teamImageIntro || {}),
+    },
     backgroundConfig: resolveServerBackgroundConfig(src),
     graphicsTiming: resolveServerGraphicsTiming(src),
   };

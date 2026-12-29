@@ -181,6 +181,40 @@ const TemplateBuilder = () => {
   const [fullScreenPreviewMode, setFullScreenPreviewMode] = useState('none'); // 'none' | 'mapIntro' | 'victory' | 'top3' | 'gameStandings' | 'overallStandings'
 
   const [formData, setFormData] = useState(INITIAL_FORM_STATE);
+  const resolvedTiming = useMemo(
+    () => resolveGraphicsTiming(formData.layout_geometry),
+    [formData.layout_geometry]
+  );
+  const updateTimingField = useCallback((graphicKey, patch) => {
+    setFormData((prev) => {
+      const cur = resolveGraphicsTiming(prev.layout_geometry);
+      const nextEntry = { ...cur[graphicKey], ...patch };
+      const nextGeometry = {
+        ...prev.layout_geometry,
+        graphicsTiming: {
+          ...cur,
+          [graphicKey]: nextEntry,
+        },
+      };
+      if (graphicKey === 'teamLogoIntro') {
+        nextGeometry.teamLogoIntro = {
+          ...(prev.layout_geometry?.teamLogoIntro || {}),
+          enabled: nextEntry.enabled,
+          durationMs: Math.round(Number(nextEntry.visibleDurationSec || 5) * 1000),
+        };
+      } else if (graphicKey === 'teamImageIntro') {
+        nextGeometry.teamImageIntro = {
+          ...(prev.layout_geometry?.teamImageIntro || {}),
+          enabled: nextEntry.enabled,
+          pageDurationMs: Math.round(Number(nextEntry.visibleDurationSec || 5) * 1000),
+        };
+      }
+      return {
+        ...prev,
+        layout_geometry: nextGeometry,
+      };
+    });
+  }, []);
   const [extraImageFiles, setExtraImageFiles] = useState({});
   const extraInputRef = useRef(null);
 
@@ -235,6 +269,8 @@ const TemplateBuilder = () => {
       if (previewAnimTimerRef.current) clearTimeout(previewAnimTimerRef.current);
       if (klAnimTimerRef.current) clearTimeout(klAnimTimerRef.current);
       if (miAnimTimerRef.current) clearTimeout(miAnimTimerRef.current);
+      if (tliAnimTimerRef.current) clearTimeout(tliAnimTimerRef.current);
+      if (tiiAnimTimerRef.current) clearTimeout(tiiAnimTimerRef.current);
       if (wsAnimTimerRef.current) clearTimeout(wsAnimTimerRef.current);
     };
   }, []);
@@ -481,8 +517,7 @@ const TemplateBuilder = () => {
     setSelectedCanvasId('teamLogoIntro');
     setIsTliPreviewAnimating(false);
     requestAnimationFrame(() => setIsTliPreviewAnimating(true));
-    const sec = Number(formData.layout_geometry?.graphicsTiming?.teamLogoIntro?.visibleDurationSec);
-    const dur = Number.isFinite(sec) && sec > 0 ? sec * 1000 : Number(formData.layout_geometry?.teamLogoIntro?.durationMs) || 5000;
+    const dur = Math.max(2000, Math.round((Number(resolvedTiming.teamLogoIntro?.visibleDurationSec) || 5) * 1000));
     tliAnimTimerRef.current = setTimeout(() => setIsTliPreviewAnimating(false), dur + 150);
   };
 
@@ -493,8 +528,7 @@ const TemplateBuilder = () => {
     setSelectedCanvasId('teamImageIntro');
     setIsTiiPreviewAnimating(false);
     requestAnimationFrame(() => setIsTiiPreviewAnimating(true));
-    const sec = Number(formData.layout_geometry?.graphicsTiming?.teamImageIntro?.visibleDurationSec);
-    const dur = Number.isFinite(sec) && sec > 0 ? sec * 1000 : Number(formData.layout_geometry?.teamImageIntro?.pageDurationMs) || 5000;
+    const dur = Math.max(2000, Math.round((Number(resolvedTiming.teamImageIntro?.visibleDurationSec) || 5) * 1000));
     tiiAnimTimerRef.current = setTimeout(() => setIsTiiPreviewAnimating(false), dur + 150);
   };
 
@@ -868,6 +902,10 @@ const TemplateBuilder = () => {
         newKillLeader: resolveKillLeaderGeometry(geom),
         mapIntro: resolveMapIntroGeometry(geom, false),
         winnerStats: resolveWinnerStatsGeometry(geom, false),
+        teamLogoIntro: { ...DEFAULT_LAYOUT_GEOMETRY.teamLogoIntro, ...(geom.teamLogoIntro || {}) },
+        teamImageIntro: { ...DEFAULT_LAYOUT_GEOMETRY.teamImageIntro, ...(geom.teamImageIntro || {}) },
+        graphicsTiming: resolveGraphicsTiming(geom),
+        ...(geom.background ? { background: geom.background } : {}),
       },
       extra_elements: Array.isArray(template.extra_elements) ? template.extra_elements : [],
     });
@@ -1198,10 +1236,13 @@ const TemplateBuilder = () => {
             <div className="studio-elements-list">
               {WIDGET_META.map((w) => {
                 const isSelected = selectedCanvasId === w.key;
-                const isFullPresentation = w.key === 'mapIntro' || w.key === 'winnerStats';
-                const isVis = isFullPresentation
-                  ? formData.layout_geometry[w.key]?.enabled !== false
-                  : formData.layout_geometry[w.key]?.visible !== false;
+                const isTeamIntro = w.key === 'teamLogoIntro' || w.key === 'teamImageIntro';
+                const isFullPresentation = w.key === 'mapIntro' || w.key === 'winnerStats' || isTeamIntro;
+                const isVis = isTeamIntro
+                  ? resolvedTiming[w.key]?.enabled !== false
+                  : isFullPresentation
+                    ? formData.layout_geometry[w.key]?.enabled !== false
+                    : formData.layout_geometry[w.key]?.visible !== false;
                 return (
                   <div
                     key={w.key}
@@ -1211,6 +1252,8 @@ const TemplateBuilder = () => {
                       setSelectedCanvasId(w.key);
                       setRightTab('element');
                       if (w.key === 'mapIntro') setFullScreenPreviewMode('mapIntro');
+                      else if (w.key === 'teamLogoIntro') setFullScreenPreviewMode('teamLogoIntro');
+                      else if (w.key === 'teamImageIntro') setFullScreenPreviewMode('teamImageIntro');
                       else if (w.key === 'winnerStats') setFullScreenPreviewMode('top3');
                       else setFullScreenPreviewMode('none');
                     }}
@@ -1220,7 +1263,9 @@ const TemplateBuilder = () => {
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (isFullPresentation) {
+                        if (isTeamIntro) {
+                          updateTimingField(w.key, { enabled: !isVis });
+                        } else if (isFullPresentation) {
                           updateWidgetGeometry(w.key, { enabled: !isVis });
                         } else {
                           updateWidgetGeometry(w.key, { visible: !isVis });
@@ -1540,7 +1585,7 @@ const TemplateBuilder = () => {
                       : null
                   }
                   isTeamImageIntroPreviewAnimating={isTiiPreviewAnimating}
-                  previewTeamImagePageIndex={tiiPreviewPageIdx}
+                  previewTeamImagePageIndex={Math.min(tiiPreviewPageIdx, Math.max(0, Math.ceil(previewTeams.length / 6) - 1))}
                   previewVictory={
                     fullScreenPreviewMode === 'victory'
                       ? {
@@ -3170,7 +3215,7 @@ const TemplateBuilder = () => {
                       <label className="coord-field">
                         <span>Preview Page</span>
                         <select
-                          value={tiiPreviewPageIdx}
+                          value={Math.min(tiiPreviewPageIdx, Math.max(0, Math.ceil(previewTeams.length / 6) - 1))}
                           onChange={(e) => setTiiPreviewPageIdx(Number(e.target.value) || 0)}
                           className="coord-input"
                         >
@@ -3580,119 +3625,100 @@ const TemplateBuilder = () => {
                 })()}
 
                 {/* Universal Graphics & Timing Configuration */}
-                {(() => {
-                  const timingMap = resolveGraphicsTiming(formData.layout_geometry);
-                  const updateTiming = (gKey, patch) =>
-                    setFormData((prev) => {
-                      const cur = resolveGraphicsTiming(prev.layout_geometry);
-                      return {
-                        ...prev,
-                        layout_geometry: {
-                          ...prev.layout_geometry,
-                          graphicsTiming: {
-                            ...cur,
-                            [gKey]: { ...cur[gKey], ...patch },
-                          },
-                        },
-                      };
-                    });
-                  return (
-                    <details className="tb-advanced-details" style={{ marginTop: 14 }}>
-                      <summary>Graphics &amp; Timing ({GRAPHIC_KEYS.length} Graphics)</summary>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
-                        {GRAPHIC_KEYS.map((gKey) => {
-                          const entry = timingMap[gKey];
-                          return (
-                            <div
-                              key={gKey}
-                              style={{
-                                padding: 8,
-                                borderRadius: 6,
-                                background: 'rgba(0,0,0,0.28)',
-                                border: '1px solid rgba(255,255,255,0.08)',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: 6,
-                              }}
+                <details className="tb-advanced-details" style={{ marginTop: 14 }}>
+                  <summary>Graphics &amp; Timing ({GRAPHIC_KEYS.length} Graphics)</summary>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+                    {GRAPHIC_KEYS.map((gKey) => {
+                      const entry = resolvedTiming[gKey];
+                      return (
+                        <div
+                          key={gKey}
+                          style={{
+                            padding: 8,
+                            borderRadius: 6,
+                            background: 'rgba(0,0,0,0.28)',
+                            border: '1px solid rgba(255,255,255,0.08)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 6,
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                            <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#f8fafc' }}>
+                              {entry.label}
+                            </span>
+                            <button
+                              type="button"
+                              className={`studio-elem-vis-btn ${entry.enabled ? 'is-on' : ''}`}
+                              style={{ fontSize: '0.62rem', padding: '2px 7px' }}
+                              onClick={() => updateTimingField(gKey, { enabled: !entry.enabled })}
                             >
-                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                                <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#f8fafc' }}>
-                                  {entry.label}
-                                </span>
-                                <button
-                                  type="button"
-                                  className={`studio-elem-vis-btn ${entry.enabled ? 'is-on' : ''}`}
-                                  style={{ fontSize: '0.62rem', padding: '2px 7px' }}
-                                  onClick={() => updateTiming(gKey, { enabled: !entry.enabled })}
-                                >
-                                  {entry.enabled ? 'ON' : 'OFF'}
-                                </button>
-                              </div>
-                              <div className="coord-grid-2">
-                                <label className="coord-field">
-                                  <span>Trigger</span>
-                                  <select
-                                    className="coord-input"
-                                    value={entry.triggerMode}
-                                    onChange={(e) => updateTiming(gKey, { triggerMode: e.target.value })}
-                                  >
-                                    <option value="auto">Automatic</option>
-                                    <option value="manual">Manual</option>
-                                    <option value="manual_auto">Manual + Auto</option>
-                                  </select>
-                                </label>
-                                <label className="coord-field">
-                                  <span>Visible (sec)</span>
-                                  <input
-                                    type="number"
-                                    min="1"
-                                    max="120"
-                                    step="0.5"
-                                    className="coord-input"
-                                    value={entry.visibleDurationSec}
-                                    onChange={(e) =>
-                                      updateTiming(gKey, { visibleDurationSec: Math.max(1, Number(e.target.value) || 5) })
-                                    }
-                                  />
-                                </label>
-                              </div>
-                              <div className="coord-grid-2">
-                                <label className="coord-field">
-                                  <span>Entry / Exit (ms)</span>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    max="3000"
-                                    step="50"
-                                    className="coord-input"
-                                    value={entry.entryDurationMs}
-                                    onChange={(e) =>
-                                      updateTiming(gKey, { entryDurationMs: Math.max(0, Number(e.target.value) || 0) })
-                                    }
-                                  />
-                                </label>
-                                <label className="coord-field">
-                                  <span>Delay (sec)</span>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    max="30"
-                                    step="0.2"
-                                    className="coord-input"
-                                    value={entry.triggerDelaySec}
-                                    onChange={(e) =>
-                                      updateTiming(gKey, { triggerDelaySec: Math.max(0, Number(e.target.value) || 0) })
-                                    }
-                                  />
-                                </label>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </details>
-                  );
-                })()}
+                              {entry.enabled ? 'ON' : 'OFF'}
+                            </button>
+                          </div>
+                          <div className="coord-grid-2">
+                            <label className="coord-field">
+                              <span>Trigger</span>
+                              <select
+                                className="coord-input"
+                                value={entry.triggerMode}
+                                onChange={(e) => updateTimingField(gKey, { triggerMode: e.target.value })}
+                              >
+                                <option value="auto">Automatic</option>
+                                <option value="manual">Manual</option>
+                                <option value="manual_auto">Manual + Auto</option>
+                              </select>
+                            </label>
+                            <label className="coord-field">
+                              <span>Visible (sec)</span>
+                              <input
+                                type="number"
+                                min="1"
+                                max="120"
+                                step="0.5"
+                                className="coord-input"
+                                value={entry.visibleDurationSec}
+                                onChange={(e) =>
+                                  updateTimingField(gKey, { visibleDurationSec: Math.max(1, Number(e.target.value) || 5) })
+                                }
+                              />
+                            </label>
+                          </div>
+                          <div className="coord-grid-2">
+                            <label className="coord-field">
+                              <span>Entry / Exit (ms)</span>
+                              <input
+                                type="number"
+                                min="0"
+                                max="3000"
+                                step="50"
+                                className="coord-input"
+                                value={entry.entryDurationMs}
+                                onChange={(e) =>
+                                  updateTimingField(gKey, { entryDurationMs: Math.max(0, Number(e.target.value) || 0) })
+                                }
+                              />
+                            </label>
+                            <label className="coord-field">
+                              <span>Delay (sec)</span>
+                              <input
+                                type="number"
+                                min="0"
+                                max="30"
+                                step="0.2"
+                                className="coord-input"
+                                value={entry.triggerDelaySec}
+                                onChange={(e) =>
+                                  updateTimingField(gKey, { triggerDelaySec: Math.max(0, Number(e.target.value) || 0) })
+                                }
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </details>
               </>
             )}
           </div>
