@@ -158,6 +158,10 @@ export const SocketProvider = ({ children }) => {
       notifyListeners('presentation_state_updated', data);
     });
 
+    newSocket.on('director_graphic_triggered', (data) => {
+      notifyListeners('director_graphic_triggered', data);
+    });
+
     newSocket.on('map_intro_toggled', (data) => {
       notifyListeners('map_intro_toggled', data);
     });

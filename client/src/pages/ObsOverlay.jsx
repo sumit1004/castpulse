@@ -61,6 +61,9 @@ const ObsOverlay = () => {
 
   const {
     activeMapIntro,
+    activeTeamLogoIntro,
+    activeTeamImageIntro,
+    teamImageIntroPageIndex,
     activeElimination,
     activeKillLeader,
     activeVictory,
@@ -265,7 +268,7 @@ const ObsOverlay = () => {
       } else if (data.action === 'cancel_pending') {
         queueHandlersRef.current.cancelPendingGraphic();
       } else if (data.action === 'replay_current') {
-        queueHandlersRef.current.replayCurrentGraphic();
+        queueHandlersRef.current.replayCurrentGraphic(data.fallbackGraphic || null);
       } else if (data.action === 'return_gameplay') {
         queueHandlersRef.current.clearAllAnimations('return_gameplay');
         setShowOverallBoard(false);
@@ -359,7 +362,7 @@ const ObsOverlay = () => {
       }
     });
 
-    socket.on('sync_room_state', ({ controls, timer, tournament: tMeta, prediction: syncPred, matchEnding, mapIntro, presentation } = {}) => {
+    socket.on('sync_room_state', ({ controls, timer, tournament: tMeta, prediction: syncPred, matchEnding, mapIntro, teamIntro, presentation } = {}) => {
       if (tMeta) {
         setTournament((prev) => ({ ...(prev || {}), ...tMeta }));
       }
@@ -386,11 +389,11 @@ const ObsOverlay = () => {
         if (controls.teamElimAnimEnabled !== undefined) {
           setTeamElimAnimEnabled(Boolean(controls.teamElimAnimEnabled));
         }
-        if (controls.hideAll === false && !mapIntro && !matchEnding) {
+        if (controls.hideAll === false && !mapIntro && !teamIntro && !matchEnding) {
           queueHandlersRef.current.clearAllAnimations();
         }
       }
-      queueHandlersRef.current.syncPresentationFromServer(presentation, matchEnding, mapIntro, controls);
+      queueHandlersRef.current.syncPresentationFromServer(presentation, matchEnding, mapIntro, controls, teamIntro);
       if (timer) {
         setTimerState(timer);
       }
@@ -479,6 +482,9 @@ const ObsOverlay = () => {
         eliminationBanner={activeElimination}
         newKillLeaderBanner={activeKillLeader}
         mapIntroBanner={activeMapIntro}
+        teamLogoIntroBanner={activeTeamLogoIntro}
+        teamImageIntroBanner={activeTeamImageIntro}
+        teamImageIntroPageIndex={teamImageIntroPageIndex}
         winnerBanner={activeVictory}
         winnerStatsBanner={activeWinnerStats}
         top3Banner={activeTop3}

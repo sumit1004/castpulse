@@ -163,6 +163,14 @@ export const DEFAULT_LAYOUT_GEOMETRY = {
     accentColor: null,
     durationMs: 6000,
   },
+  teamLogoIntro: {
+    enabled: true,
+    durationMs: 5000,
+  },
+  teamImageIntro: {
+    enabled: true,
+    pageDurationMs: 5000,
+  },
 };
 
 export function resolveMapIntroGeometry(layoutGeometry, defaultEnabledForLegacy = false) {
@@ -402,6 +410,9 @@ const OverlayRenderer = ({
   eliminationBanner = null,
   newKillLeaderBanner = null,
   mapIntroBanner = null,
+  teamLogoIntroBanner = null,
+  teamImageIntroBanner = null,
+  teamImageIntroPageIndex = 0,
   winnerBanner = null,
   winnerStatsBanner = null,
   top3Banner = null,
@@ -437,6 +448,11 @@ const OverlayRenderer = ({
   isNewKillLeaderPreviewAnimating = false,
   previewMapIntro = null,
   isMapIntroPreviewAnimating = false,
+  previewTeamLogoIntro = null,
+  isTeamLogoIntroPreviewAnimating = false,
+  previewTeamImageIntro = null,
+  isTeamImageIntroPreviewAnimating = false,
+  previewTeamImagePageIndex = 0,
   previewVictory = null,
   previewWinnerStats = null,
   isWinnerStatsPreviewAnimating = false,
@@ -466,18 +482,24 @@ const OverlayRenderer = ({
   const activeElimData = eliminationBanner || (editable && !isLiveObs ? previewElimination : null);
   const activeKillLeaderData = newKillLeaderBanner || (editable && !isLiveObs ? previewNewKillLeader : null);
   const activeMapIntroData = mapIntroBanner || (editable && !isLiveObs ? previewMapIntro : null);
+  const activeTeamLogoIntroData = teamLogoIntroBanner || (editable && !isLiveObs ? previewTeamLogoIntro : null);
+  const activeTeamImageIntroData = teamImageIntroBanner || (editable && !isLiveObs ? previewTeamImageIntro : null);
   const activeVictoryBanner = winnerBanner || (editable && !isLiveObs ? previewVictory : null);
   const activeWinnerStatsData = top3Banner || winnerStatsBanner || (editable && !isLiveObs ? previewWinnerStats : null);
   const bgCfg = resolveBackgroundConfig(template?.layout_geometry);
   const activeSceneKey = activeMapIntroData
     ? 'map_intro'
-    : activeVictoryBanner
-      ? 'victory'
-      : top3Banner
-        ? 'top3'
-        : activeWinnerStatsData
-          ? 'winner_stats'
-          : 'gameplay';
+    : activeTeamLogoIntroData
+      ? 'team_logo_intro'
+      : activeTeamImageIntroData
+        ? 'team_image_intro'
+        : activeVictoryBanner
+          ? 'victory'
+          : top3Banner
+            ? 'top3'
+            : activeWinnerStatsData
+              ? 'winner_stats'
+              : 'gameplay';
 
   useEffect(() => {
     setElimImgFailed(false);
@@ -2201,6 +2223,301 @@ const OverlayRenderer = ({
                               </span>
                             </div>
                           )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* 11. Full-Screen Team Logo Introduction (Solid Theme Architecture) */}
+        {activeTeamLogoIntroData && (() => {
+          const rawRoster = Array.isArray(activeTeamLogoIntroData.teams) && activeTeamLogoIntroData.teams.length > 0
+            ? activeTeamLogoIntroData.teams
+            : teams;
+          const roster = [...rawRoster].sort(
+            (a, b) => (Number(a.slot_number) || 999) - (Number(b.slot_number) || 999)
+          );
+          const count = roster.length;
+          const cols =
+            count <= 4 ? 2 :
+            count <= 6 ? 3 :
+            count <= 8 ? 4 :
+            count <= 9 ? 3 :
+            count <= 16 ? 4 : 5;
+          const rows = Math.max(1, Math.ceil(count / cols));
+          const gameDisplay =
+            (activeTeamLogoIntroData.gameName || tournament?.game_name) === 'Free Fire'
+              ? 'FREE FIRE MAX'
+              : (activeTeamLogoIntroData.gameName || tournament?.game_name || 'BGMI').toUpperCase();
+          const tliLogoSrc = resolveAssetUrl(
+            activeTeamLogoIntroData.orgLogoUrl || organization?.logo_url || tournament?.logo_url || tournament?.org_logo_url
+          );
+          const isAnim = !editable || isTeamLogoIntroPreviewAnimating;
+
+          return (
+            <div
+              key={`${activeTeamLogoIntroData.eventId || 'tli'}-${isAnim ? 'anim' : 'static'}`}
+              className={`ov-team-logo-intro-stage ${isAnim ? 'is-animated' : 'is-static-preview'}`}
+              style={{
+                backgroundColor: theme.bgColor,
+                '--ti-accent': theme.accentColor,
+              }}
+              role="status"
+              aria-live="polite"
+            >
+              <BroadcastBackground
+                style={bgCfg.style}
+                intensity={bgCfg.intensity}
+                lowMotion={bgCfg.lowMotion}
+                accentColor={theme.accentColor}
+                active
+              />
+
+              <div className="ov-ti-shell">
+                <header className="ov-ti-header" style={{ borderColor: theme.borderColor }}>
+                  <div className="ov-ti-header-left">
+                    {tliLogoSrc && (
+                      <img
+                        src={tliLogoSrc}
+                        alt="Tournament Logo"
+                        className="ov-ti-org-logo"
+                        draggable={false}
+                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                      />
+                    )}
+                    <div className="ov-ti-title-wrap">
+                      <span className="ov-ti-kicker" style={{ color: theme.accentColor }}>
+                        {activeTeamLogoIntroData.tournamentName || tournament?.tournament_name || 'CHAMPIONSHIP'} • {gameDisplay}
+                      </span>
+                      <h2 className="ov-ti-heading">PARTICIPATING TEAMS</h2>
+                    </div>
+                  </div>
+                  <div className="ov-ti-count-badge" style={{ borderColor: theme.accentColor, color: theme.accentColor }}>
+                    {count} TEAMS
+                  </div>
+                </header>
+
+                <div
+                  className={`ov-tli-grid cols-${cols} rows-${rows}`}
+                  style={{
+                    gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+                    gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
+                  }}
+                >
+                  {roster.map((team, idx) => {
+                    const logoUrl = resolveAssetUrl(team.team_logo_url);
+                    const teamName = team.team_name || team.team_tag || `Team ${idx + 1}`;
+                    const initials = (team.team_tag || teamName).slice(0, 3).toUpperCase();
+                    return (
+                      <div
+                        key={team.id || team.slot_number || idx}
+                        className="ov-tli-card"
+                        style={{
+                          '--ti-idx': idx,
+                          backgroundColor: theme.panelColor,
+                          borderColor: theme.borderColor,
+                        }}
+                      >
+                        <span className="ov-tli-accent-bar" style={{ backgroundColor: theme.accentColor }} aria-hidden="true" />
+                        <div className="ov-tli-logo-box">
+                          {logoUrl ? (
+                            <img
+                              src={logoUrl}
+                              alt={teamName}
+                              className="ov-tli-logo-img"
+                              draggable={false}
+                              onError={(e) => {
+                                e.currentTarget.style.display = 'none';
+                                const fb = e.currentTarget.nextElementSibling;
+                                if (fb) fb.style.display = 'flex';
+                              }}
+                            />
+                          ) : null}
+                          <div
+                            className="ov-tli-logo-fallback"
+                            style={{
+                              display: logoUrl ? 'none' : 'flex',
+                              borderColor: theme.accentColor,
+                              color: theme.accentColor,
+                            }}
+                          >
+                            {initials}
+                          </div>
+                        </div>
+                        <div className="ov-tli-name" title={teamName}>
+                          {teamName}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* 12. Full-Screen Team Image Introduction with 6-Team Pagination (Solid Theme Architecture) */}
+        {activeTeamImageIntroData && (() => {
+          const rawRoster = Array.isArray(activeTeamImageIntroData.teams) && activeTeamImageIntroData.teams.length > 0
+            ? activeTeamImageIntroData.teams
+            : teams;
+          const roster = [...rawRoster].sort(
+            (a, b) => (Number(a.slot_number) || 999) - (Number(b.slot_number) || 999)
+          );
+          const totalPages = Math.max(1, Math.ceil(roster.length / 6));
+          const rawPageIdx = editable && !isLiveObs ? previewTeamImagePageIndex : teamImageIntroPageIndex;
+          const safePageIdx = Math.max(0, Math.min(totalPages - 1, Number(rawPageIdx) || 0));
+          const pageTeams = roster.slice(safePageIdx * 6, safePageIdx * 6 + 6);
+          const pageCount = pageTeams.length;
+          const pageLayoutClass =
+            pageCount === 1 ? 'count-1' :
+            pageCount === 2 ? 'count-2' :
+            pageCount === 3 ? 'count-3' :
+            pageCount === 4 ? 'count-4' : 'count-6';
+          const gameDisplay =
+            (activeTeamImageIntroData.gameName || tournament?.game_name) === 'Free Fire'
+              ? 'FREE FIRE MAX'
+              : (activeTeamImageIntroData.gameName || tournament?.game_name || 'BGMI').toUpperCase();
+          const tiiLogoSrc = resolveAssetUrl(
+            activeTeamImageIntroData.orgLogoUrl || organization?.logo_url || tournament?.logo_url || tournament?.org_logo_url
+          );
+          const isAnim = !editable || isTeamImageIntroPreviewAnimating;
+
+          return (
+            <div
+              key={`${activeTeamImageIntroData.eventId || 'tii'}-p${safePageIdx}-${isAnim ? 'anim' : 'static'}`}
+              className={`ov-team-image-intro-stage ${isAnim ? 'is-animated' : 'is-static-preview'}`}
+              style={{
+                backgroundColor: theme.bgColor,
+                '--ti-accent': theme.accentColor,
+              }}
+              role="status"
+              aria-live="polite"
+            >
+              <BroadcastBackground
+                style={bgCfg.style}
+                intensity={bgCfg.intensity}
+                lowMotion={bgCfg.lowMotion}
+                accentColor={theme.accentColor}
+                active
+              />
+
+              <div className="ov-ti-shell">
+                <header className="ov-ti-header" style={{ borderColor: theme.borderColor }}>
+                  <div className="ov-ti-header-left">
+                    {tiiLogoSrc && (
+                      <img
+                        src={tiiLogoSrc}
+                        alt="Tournament Logo"
+                        className="ov-ti-org-logo"
+                        draggable={false}
+                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                      />
+                    )}
+                    <div className="ov-ti-title-wrap">
+                      <span className="ov-ti-kicker" style={{ color: theme.accentColor }}>
+                        {activeTeamImageIntroData.tournamentName || tournament?.tournament_name || 'CHAMPIONSHIP'} • {gameDisplay}
+                      </span>
+                      <h2 className="ov-ti-heading">MEET THE TEAMS</h2>
+                    </div>
+                  </div>
+                  <div className="ov-ti-count-badge" style={{ borderColor: theme.accentColor, color: theme.accentColor }}>
+                    PAGE {String(safePageIdx + 1).padStart(2, '0')} / {String(totalPages).padStart(2, '0')}
+                  </div>
+                </header>
+
+                <div className={`ov-tii-grid ${pageLayoutClass}`}>
+                  {pageTeams.map((team, idx) => {
+                    const photoUrl = resolveAssetUrl(team.team_image_url);
+                    const logoUrl = resolveAssetUrl(team.team_logo_url);
+                    const teamName = team.team_name || team.team_tag || `Team ${idx + 1}`;
+                    const initials = (team.team_tag || teamName).slice(0, 3).toUpperCase();
+
+                    return (
+                      <div
+                        key={team.id || team.slot_number || idx}
+                        className={`ov-tii-card ${photoUrl ? 'has-photo' : 'no-photo'}`}
+                        style={{
+                          '--ti-idx': idx,
+                          backgroundColor: theme.panelColor,
+                          borderColor: theme.borderColor,
+                        }}
+                      >
+                        <span className="ov-tii-top-bar" style={{ backgroundColor: theme.accentColor }} aria-hidden="true" />
+                        {photoUrl ? (
+                          <div className="ov-tii-photo-area" style={{ backgroundColor: theme.bgColor }}>
+                            <img
+                              src={photoUrl}
+                              alt={teamName}
+                              className="ov-tii-photo-img"
+                              draggable={false}
+                              onError={(e) => {
+                                e.currentTarget.style.display = 'none';
+                                const fb = e.currentTarget.nextElementSibling;
+                                if (fb) fb.style.display = 'flex';
+                              }}
+                            />
+                            <div className="ov-tii-photo-fallback" style={{ display: 'none' }}>
+                              {logoUrl ? (
+                                <img src={logoUrl} alt={teamName} className="ov-tii-fallback-logo" draggable={false} />
+                              ) : (
+                                <span className="ov-tii-fallback-initials" style={{ color: theme.accentColor }}>{initials}</span>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="ov-tii-photo-fallback is-emphasis" style={{ backgroundColor: theme.bgColor }}>
+                            {logoUrl ? (
+                              <img
+                                src={logoUrl}
+                                alt={teamName}
+                                className="ov-tii-fallback-logo"
+                                draggable={false}
+                                onError={(e) => {
+                                  e.currentTarget.style.display = 'none';
+                                  const fb = e.currentTarget.nextElementSibling;
+                                  if (fb) fb.style.display = 'flex';
+                                }}
+                              />
+                            ) : null}
+                            <span
+                              className="ov-tii-fallback-initials"
+                              style={{ display: logoUrl ? 'none' : 'flex', color: theme.accentColor }}
+                            >
+                              {initials}
+                            </span>
+                          </div>
+                        )}
+
+                        <div className="ov-tii-identity" style={{ borderTopColor: theme.borderColor }}>
+                          <div className="ov-tii-logo-wrap">
+                            {logoUrl ? (
+                              <img
+                                src={logoUrl}
+                                alt={teamName}
+                                className="ov-tii-logo-img"
+                                draggable={false}
+                                onError={(e) => {
+                                  e.currentTarget.style.display = 'none';
+                                  const fb = e.currentTarget.nextElementSibling;
+                                  if (fb) fb.style.display = 'flex';
+                                }}
+                              />
+                            ) : null}
+                            <span
+                              className="ov-tii-logo-initials"
+                              style={{ display: logoUrl ? 'none' : 'flex', color: theme.accentColor }}
+                            >
+                              {initials}
+                            </span>
+                          </div>
+                          <div className="ov-tii-name" title={teamName}>
+                            {teamName}
+                          </div>
                         </div>
                       </div>
                     );

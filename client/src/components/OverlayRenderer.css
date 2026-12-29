@@ -2438,3 +2438,340 @@
   color: var(--bt-text, #ffffff);
   font-variant-numeric: tabular-nums;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   11 & 12. TEAM LOGO INTRO & TEAM IMAGE INTRO (SOLID THEME ARCHITECTURE)
+   ═══════════════════════════════════════════════════════════════════════ */
+.ov-team-logo-intro-stage,
+.ov-team-image-intro-stage {
+  position: absolute;
+  inset: 0;
+  width: 1920px;
+  height: 1080px;
+  z-index: 44;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 46px 64px 52px;
+  box-sizing: border-box;
+  border-top: 6px solid var(--ti-accent, #ffd000);
+  border-bottom: 6px solid var(--ti-accent, #ffd000);
+}
+
+.ov-team-logo-intro-stage.is-animated,
+.ov-team-image-intro-stage.is-animated {
+  animation: ovTiStageIn 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes ovTiStageIn {
+  from { opacity: 0; transform: scale(1.015); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.ov-ti-shell {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.ov-ti-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 18px;
+  border-bottom: 2px solid var(--bt-border, #334155);
+  flex-shrink: 0;
+}
+
+.ov-ti-header-left {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+}
+
+.ov-ti-org-logo {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.ov-ti-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ov-ti-kicker {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 2.2px;
+  text-transform: uppercase;
+}
+
+.ov-ti-heading {
+  margin: 0;
+  font-family: var(--bt-font-display, 'Rajdhani', sans-serif);
+  font-size: 52px;
+  font-weight: 900;
+  line-height: 0.95;
+  letter-spacing: 2px;
+  color: var(--bt-text, #ffffff);
+  text-transform: uppercase;
+}
+
+.ov-ti-count-badge {
+  padding: 10px 22px;
+  border: 2px solid var(--ti-accent, #ffd000);
+  background: var(--bt-panel, #111622);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 1.8px;
+  flex-shrink: 0;
+}
+
+/* Team Logo Intro Grid */
+.ov-tli-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  gap: 18px;
+}
+
+.ov-tli-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 16px 16px;
+  border: 2px solid var(--bt-border, #334155);
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ov-team-logo-intro-stage.is-animated .ov-tli-card {
+  animation: ovTiCardIn 400ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--ti-idx, 0) * 35ms) both;
+}
+
+@keyframes ovTiCardIn {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.ov-tli-accent-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+}
+
+.ov-tli-logo-box {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+}
+
+.ov-tli-logo-img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.ov-tli-logo-fallback {
+  width: 84px;
+  height: 84px;
+  border: 2px solid var(--ti-accent, #ffd000);
+  align-items: center;
+  justify-content: center;
+  font-family: var(--bt-font-display, 'Rajdhani', sans-serif);
+  font-size: 32px;
+  font-weight: 900;
+}
+
+.ov-tli-name {
+  width: 100%;
+  text-align: center;
+  font-family: var(--bt-font-display, 'Rajdhani', sans-serif);
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--bt-text, #ffffff);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-top: 8px;
+}
+
+.ov-tli-grid.rows-4 .ov-tli-card {
+  padding: 12px 14px;
+}
+
+.ov-tli-grid.rows-4 .ov-tli-name {
+  font-size: 21px;
+}
+
+/* Team Image Intro Grid (Max 6 per page, centered final page) */
+.ov-tii-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  gap: 22px;
+  align-content: center;
+  justify-content: center;
+}
+
+.ov-tii-grid.count-6 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.ov-tii-grid.count-4 {
+  grid-template-columns: repeat(2, minmax(0, 620px));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.ov-tii-grid.count-3 {
+  grid-template-columns: repeat(3, minmax(0, 560px));
+  grid-template-rows: minmax(0, 520px);
+}
+
+.ov-tii-grid.count-2 {
+  grid-template-columns: repeat(2, minmax(0, 640px));
+  grid-template-rows: minmax(0, 540px);
+}
+
+.ov-tii-grid.count-1 {
+  grid-template-columns: minmax(0, 760px);
+  grid-template-rows: minmax(0, 580px);
+}
+
+.ov-tii-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 2px solid var(--bt-border, #334155);
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ov-team-image-intro-stage.is-animated .ov-tii-card {
+  animation: ovTiCardIn 420ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--ti-idx, 0) * 55ms) both;
+}
+
+.ov-tii-top-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  z-index: 2;
+}
+
+.ov-tii-photo-area {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 12px 8px;
+  box-sizing: border-box;
+}
+
+.ov-tii-photo-img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.ov-tii-photo-fallback {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.ov-tii-fallback-logo {
+  max-width: 150px;
+  max-height: 150px;
+  object-fit: contain;
+}
+
+.ov-tii-fallback-initials {
+  font-family: var(--bt-font-display, 'Rajdhani', sans-serif);
+  font-size: 64px;
+  font-weight: 900;
+  letter-spacing: 3px;
+}
+
+.ov-tii-identity {
+  height: 74px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 18px;
+  border-top: 2px solid var(--bt-border, #334155);
+  min-width: 0;
+}
+
+.ov-tii-logo-wrap {
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ov-tii-logo-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.ov-tii-logo-initials {
+  font-family: var(--bt-font-display, 'Rajdhani', sans-serif);
+  font-size: 20px;
+  font-weight: 900;
+}
+
+.ov-tii-name {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--bt-font-display, 'Rajdhani', sans-serif);
+  font-size: 28px;
+  font-weight: 900;
+  line-height: 1.1;
+  color: var(--bt-text, #ffffff);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

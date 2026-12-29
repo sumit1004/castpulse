@@ -101,6 +101,8 @@ export function getOrCreateRoomState(streamKey) {
       matchEndingTimers: [],
       mapIntro: null,
       mapIntroTimer: null,
+      teamIntro: null,
+      teamIntroTimer: null,
       presentation: {
         state: 'READY',
         matchNumber: 1,
@@ -127,6 +129,14 @@ function clearRoomMapIntroTimers(roomState) {
   roomState.mapIntro = null;
 }
 
+function clearRoomTeamIntroTimers(roomState) {
+  if (roomState.teamIntroTimer) {
+    clearTimeout(roomState.teamIntroTimer);
+    roomState.teamIntroTimer = null;
+  }
+  roomState.teamIntro = null;
+}
+
 function clearRoomEndingTimers(roomState) {
   if (Array.isArray(roomState.matchEndingTimers)) {
     for (const t of roomState.matchEndingTimers) {
@@ -141,6 +151,7 @@ export function clearRoomMatchEndingState(streamKey, resetHideAll = true) {
   const roomState = getOrCreateRoomState(streamKey);
   clearRoomEndingTimers(roomState);
   clearRoomMapIntroTimers(roomState);
+  clearRoomTeamIntroTimers(roomState);
   if (resetHideAll) {
     roomState.controls.hideAll = false;
     roomState.presentation = {
@@ -215,6 +226,8 @@ function checkCrewSlotLock(auth, teamRow) {
 function isAnyCinematicPlayingState(stateName) {
   return (
     stateName === 'MAP_INTRO_PLAYING' ||
+    stateName === 'TEAM_LOGO_INTRO_PLAYING' ||
+    stateName === 'TEAM_IMAGE_INTRO_PLAYING' ||
     stateName === 'FINAL_ELIMINATION' ||
     stateName === 'BLACK_TRANSITION' ||
     stateName === 'VICTORY_PLAYING' ||
@@ -227,6 +240,7 @@ function scheduleRoomMatchEndingState(io, streamKey, tournament, winnerPayload, 
   const roomState = getOrCreateRoomState(streamKey);
   clearRoomEndingTimers(roomState);
   clearRoomMapIntroTimers(roomState);
+  clearRoomTeamIntroTimers(roomState);
 
   const geom = getParsedTemplateGeometry(tournament);
   const resolved = resolveTournamentAnimationSettings(tournament, geom);
@@ -696,6 +710,29 @@ export function setupSocketHandlers(io) {
           };
         }
 
+        let teamIntroSync = null;
+        if (roomState.teamIntro && Date.now() < (roomState.teamIntro.endsAt || 0)) {
+          const now = Date.now();
+          if (roomState.teamIntro.type === 'teamImageIntro') {
+            const pDur = Math.max(2000, Number(roomState.teamIntro.pageDurationMs) || 5000);
+            const totalPages = Math.max(1, Number(roomState.teamIntro.totalPages) || 1);
+            const elapsed = Math.max(0, now - (roomState.teamIntro.startedAt || now));
+            const initialPageIndex = Math.min(totalPages - 1, Math.floor(elapsed / pDur));
+            const remainingPageMs = Math.max(400, pDur - (elapsed % pDur));
+            teamIntroSync = {
+              ...roomState.teamIntro,
+              initialPageIndex,
+              remainingPageMs,
+              remainingMs: Math.max(0, roomState.teamIntro.endsAt - now),
+            };
+          } else {
+            teamIntroSync = {
+              ...roomState.teamIntro,
+              remainingMs: Math.max(400, roomState.teamIntro.endsAt - now),
+            };
+          }
+        }
+
         const prediction = await computeWinPrediction(tournament, teamsWithPoints);
         roomState.latestPrediction = prediction;
 
@@ -724,6 +761,7 @@ export function setupSocketHandlers(io) {
           prediction,
           matchEnding: matchEndingSync,
           mapIntro: mapIntroSync,
+          teamIntro: teamIntroSync,
           presentation: roomState.presentation,
           recentActions: roomState.recentActions || [],
           crewPresence: {
@@ -1657,6 +1695,7 @@ export function setupSocketHandlers(io) {
       if (controls.hideAll === true) {
         clearRoomEndingTimers(roomState);
         clearRoomMapIntroTimers(roomState);
+        clearRoomTeamIntroTimers(roomState);
         roomState.controls = { ...roomState.controls, ...controls, hideAll: true };
         roomState.presentation = {
           state: 'CLEAN_SCREEN',
@@ -1996,6 +2035,7 @@ export function setupSocketHandlers(io) {
 
         clearRoomEndingTimers(roomState);
         clearRoomMapIntroTimers(roomState);
+        clearRoomTeamIntroTimers(roomState);
 
         const resolvedMap = resolveMapEntry(enrichedTourney.game_name, enrichedTourney.current_map_name);
         const geom = getParsedTemplateGeometry(enrichedTourney);
@@ -2361,9 +2401,17 @@ export function setupSocketHandlers(io) {
         );
 
         if (action === 'stop_current' || action === 'cancel_pending' || action === 'return_gameplay') {
+          if (action === 'stop_current') {
+            clearRoomTeamIntroTimers(roomState);
+            clearRoomMapIntroTimers(roomState);
+          }
+          if (action === 'cancel_pending') {
+            clearRoomEndingTimers(roomState);
+          }
           if (action === 'return_gameplay') {
             clearRoomEndingTimers(roomState);
             clearRoomMapIntroTimers(roomState);
+            clearRoomTeamIntroTimers(roomState);
             roomState.controls.hideAll = false;
             roomState.controls.showOverallBoard = false;
             roomState.presentation = {
@@ -2382,7 +2430,185 @@ export function setupSocketHandlers(io) {
           return;
         }
 
+        if (action === 'stop_team_logo_intro' || action === 'stop_team_image_intro') {
+          clearRoomTeamIntroTimers(roomState);
+          roomState.presentation = {
+            state: 'WAITING_FOR_HUD',
+            matchNumber: Number(enrichedTourney?.current_match_number) || 1,
+            startedAt: null,
+            endsAt: null,
+            durationMs: 0,
+            eventId: null,
+          };
+          io.to(roomName).emit('presentation_state_updated', roomState.presentation);
+          io.to(roomName).emit('director_graphic_triggered', { action: 'stop_current' });
+          return;
+        }
+
+        if (action === 'show_team_logo_intro' || action === 'show_team_image_intro') {
+          const isLogoIntro = action === 'show_team_logo_intro';
+          const targetState = isLogoIntro ? 'TEAM_LOGO_INTRO_PLAYING' : 'TEAM_IMAGE_INTRO_PLAYING';
+
+          if (roomState.presentation?.state === targetState) {
+            clearRoomTeamIntroTimers(roomState);
+            roomState.presentation = {
+              state: 'WAITING_FOR_HUD',
+              matchNumber: Number(enrichedTourney?.current_match_number) || 1,
+              startedAt: null,
+              endsAt: null,
+              durationMs: 0,
+              eventId: null,
+            };
+            io.to(roomName).emit('presentation_state_updated', roomState.presentation);
+            io.to(roomName).emit('director_graphic_triggered', { action: 'stop_current' });
+            return;
+          }
+
+          if (isAnyCinematicPlayingState(roomState.presentation?.state)) {
+            socket.emit('presentation_conflict', {
+              message: `Another full-screen presentation (${roomState.presentation.state}) is currently playing.`,
+            });
+            return;
+          }
+
+          const geom = getParsedTemplateGeometry(enrichedTourney);
+          const gTiming = geom?.graphicsTiming || {};
+          const rosterRows = await query(
+            `SELECT id, slot_number, team_name, team_tag, team_logo_url, team_image_url
+             FROM match_teams
+             WHERE tournament_id = ?
+             ORDER BY slot_number ASC, id ASC`,
+            [enrichedTourney.id]
+          );
+
+          if (roomState.controls.showOverallBoard) {
+            roomState.controls.showOverallBoard = false;
+            io.to(roomName).emit('overall_board_toggled', { showOverallBoard: false });
+          }
+          roomState.controls.hideAll = true;
+          io.to(roomName).emit('overlay_controls_updated', roomState.controls);
+
+          const now = Date.now();
+          const eventId = `dir-${isLogoIntro ? 'tli' : 'tii'}-${now}-${Math.random().toString(36).slice(2, 6)}`;
+          const totalTeamsCount = rosterRows.length;
+
+          if (isLogoIntro) {
+            const rawSec = Number(gTiming?.teamLogoIntro?.visibleDurationSec);
+            const rawMs = Number(geom?.teamLogoIntro?.durationMs);
+            const durationMs = Math.max(
+              2000,
+              Math.min(120000, Number.isFinite(rawSec) && rawSec > 0 ? rawSec * 1000 : Number.isFinite(rawMs) ? rawMs : 5000)
+            );
+            const payload = {
+              type: 'teamLogoIntro',
+              eventId,
+              tournamentId: enrichedTourney.id,
+              tournamentName: enrichedTourney.tournament_name || 'TOURNAMENT',
+              gameName: enrichedTourney.game_name || 'BGMI',
+              orgLogoUrl: enrichedTourney.org_logo_url || enrichedTourney.logo_url || null,
+              teams: rosterRows,
+              startedAt: now,
+              durationMs,
+              endsAt: now + durationMs,
+            };
+            clearRoomTeamIntroTimers(roomState);
+            roomState.teamIntro = payload;
+            roomState.presentation = {
+              state: 'TEAM_LOGO_INTRO_PLAYING',
+              matchNumber: Number(enrichedTourney?.current_match_number) || 1,
+              startedAt: now,
+              endsAt: now + durationMs,
+              durationMs,
+              eventId,
+            };
+            roomState.teamIntroTimer = setTimeout(() => {
+              const rs = getOrCreateRoomState(streamKey);
+              if (rs.teamIntro?.eventId === eventId) {
+                clearRoomTeamIntroTimers(rs);
+                rs.presentation = {
+                  state: 'WAITING_FOR_HUD',
+                  matchNumber: Number(enrichedTourney?.current_match_number) || 1,
+                  startedAt: null,
+                  endsAt: null,
+                  durationMs: 0,
+                  eventId: null,
+                };
+                io.to(roomName).emit('presentation_state_updated', rs.presentation);
+              }
+            }, durationMs + 500);
+            roomState.lastDirectorGraphic = { graphicKey: 'teamLogoIntro', payload };
+            io.to(roomName).emit('presentation_state_updated', roomState.presentation);
+            io.to(roomName).emit('director_graphic_triggered', {
+              action,
+              graphicKey: 'teamLogoIntro',
+              payload,
+            });
+            return;
+          }
+
+          const rawPageSec = Number(gTiming?.teamImageIntro?.visibleDurationSec);
+          const rawPageMs = Number(geom?.teamImageIntro?.pageDurationMs);
+          const pageDurationMs = Math.max(
+            2000,
+            Math.min(120000, Number.isFinite(rawPageSec) && rawPageSec > 0 ? rawPageSec * 1000 : Number.isFinite(rawPageMs) ? rawPageMs : 5000)
+          );
+          const totalPages = Math.max(1, Math.ceil(totalTeamsCount / 6));
+          const totalDurationMs = totalPages * pageDurationMs;
+          const payload = {
+            type: 'teamImageIntro',
+            eventId,
+            tournamentId: enrichedTourney.id,
+            tournamentName: enrichedTourney.tournament_name || 'TOURNAMENT',
+            gameName: enrichedTourney.game_name || 'BGMI',
+            orgLogoUrl: enrichedTourney.org_logo_url || enrichedTourney.logo_url || null,
+            teams: rosterRows,
+            pageDurationMs,
+            totalPages,
+            initialPageIndex: 0,
+            startedAt: now,
+            durationMs: totalDurationMs,
+            endsAt: now + totalDurationMs,
+          };
+          clearRoomTeamIntroTimers(roomState);
+          roomState.teamIntro = payload;
+          roomState.presentation = {
+            state: 'TEAM_IMAGE_INTRO_PLAYING',
+            matchNumber: Number(enrichedTourney?.current_match_number) || 1,
+            startedAt: now,
+            endsAt: now + totalDurationMs,
+            durationMs: totalDurationMs,
+            eventId,
+          };
+          roomState.teamIntroTimer = setTimeout(() => {
+            const rs = getOrCreateRoomState(streamKey);
+            if (rs.teamIntro?.eventId === eventId) {
+              clearRoomTeamIntroTimers(rs);
+              rs.presentation = {
+                state: 'WAITING_FOR_HUD',
+                matchNumber: Number(enrichedTourney?.current_match_number) || 1,
+                startedAt: null,
+                endsAt: null,
+                durationMs: 0,
+                eventId: null,
+              };
+              io.to(roomName).emit('presentation_state_updated', rs.presentation);
+            }
+          }, totalDurationMs + 500);
+          roomState.lastDirectorGraphic = { graphicKey: 'teamImageIntro', payload };
+          io.to(roomName).emit('presentation_state_updated', roomState.presentation);
+          io.to(roomName).emit('director_graphic_triggered', {
+            action,
+            graphicKey: 'teamImageIntro',
+            payload,
+          });
+          return;
+        }
+
         if (action === 'show_map_intro') {
+          if (roomState.controls.showOverallBoard) {
+            roomState.controls.showOverallBoard = false;
+            io.to(roomName).emit('overall_board_toggled', { showOverallBoard: false });
+          }
           const payload = {
             eventId: `dir-mi-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             matchNumber: Number(enrichedTourney?.current_match_number) || 1,
@@ -2393,6 +2619,7 @@ export function setupSocketHandlers(io) {
             orgLogoUrl: enrichedTourney?.org_logo_url || enrichedTourney?.logo_url || null,
             tournamentName: enrichedTourney?.tournament_name || 'TOURNAMENT',
           };
+          roomState.lastDirectorGraphic = { graphicKey: 'mapIntro', payload };
           io.to(roomName).emit('director_graphic_triggered', {
             action: 'show_map_intro',
             graphicKey: 'mapIntro',
@@ -2452,26 +2679,42 @@ export function setupSocketHandlers(io) {
           }
 
           if (fallbackSnapshot) {
+            if (roomState.controls.showOverallBoard) {
+              roomState.controls.showOverallBoard = false;
+              io.to(roomName).emit('overall_board_toggled', { showOverallBoard: false });
+            }
             const gKey =
               action === 'show_victory'
                 ? 'victory'
                 : action === 'show_winner_stats'
                   ? 'winnerStats'
                   : 'top3Performance';
+            const trigPayload = {
+              ...fallbackSnapshot,
+              eventId: `dir-${gKey}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            };
+            roomState.lastDirectorGraphic = { graphicKey: gKey, payload: trigPayload };
             io.to(roomName).emit('director_graphic_triggered', {
               action,
               graphicKey: gKey,
-              payload: {
-                ...fallbackSnapshot,
-                eventId: `dir-${gKey}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              },
+              payload: trigPayload,
             });
           }
           return;
         }
 
         if (action === 'replay_current') {
-          io.to(roomName).emit('director_graphic_triggered', { action: 'replay_current' });
+          const fallbackGraphic = roomState.lastDirectorGraphic || (
+            roomState.matchEnding?.winnerPayload
+              ? { graphicKey: 'victory', payload: roomState.matchEnding.winnerPayload }
+              : roomState.mapIntro
+                ? { graphicKey: 'mapIntro', payload: roomState.mapIntro }
+                : null
+          );
+          io.to(roomName).emit('director_graphic_triggered', {
+            action: 'replay_current',
+            fallbackGraphic,
+          });
         }
       } catch (error) {
         logger.error('SOCKET_DIRECTOR_ACTION_ERROR', { message: error.message });

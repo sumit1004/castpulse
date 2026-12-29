@@ -92,6 +92,8 @@ const WIDGET_META = [
   { key: 'eliminationBanner', label: 'Elimination Graphic' },
   { key: 'newKillLeader', label: 'New Kill Leader' },
   { key: 'mapIntro', label: 'Map Introduction' },
+  { key: 'teamLogoIntro', label: 'Team Logo Introduction' },
+  { key: 'teamImageIntro', label: 'Team Image Introduction' },
   { key: 'winnerStats', label: 'Winner Statistics (Top 3)' },
   { key: 'telemetryBar', label: 'Telemetry Bar' },
   { key: 'top4Box', label: 'Top-4 Squads' },
@@ -168,6 +170,11 @@ const TemplateBuilder = () => {
   const [miPreviewMapId, setMiPreviewMapId] = useState('erangel');
   const [isMiPreviewAnimating, setIsMiPreviewAnimating] = useState(false);
   const miAnimTimerRef = useRef(null);
+  const [isTliPreviewAnimating, setIsTliPreviewAnimating] = useState(false);
+  const tliAnimTimerRef = useRef(null);
+  const [isTiiPreviewAnimating, setIsTiiPreviewAnimating] = useState(false);
+  const [tiiPreviewPageIdx, setTiiPreviewPageIdx] = useState(0);
+  const tiiAnimTimerRef = useRef(null);
   const [wsPreviewPresetId, setWsPreviewPresetId] = useState('sample-landscape');
   const [isWsPreviewAnimating, setIsWsPreviewAnimating] = useState(false);
   const wsAnimTimerRef = useRef(null);
@@ -465,6 +472,30 @@ const TemplateBuilder = () => {
     miAnimTimerRef.current = setTimeout(() => {
       setIsMiPreviewAnimating(false);
     }, dur + 150);
+  };
+
+  const handlePlayTeamLogoIntroPreview = () => {
+    if (tliAnimTimerRef.current) clearTimeout(tliAnimTimerRef.current);
+    setFullScreenPreviewMode('teamLogoIntro');
+    setActiveWidget('teamLogoIntro');
+    setSelectedCanvasId('teamLogoIntro');
+    setIsTliPreviewAnimating(false);
+    requestAnimationFrame(() => setIsTliPreviewAnimating(true));
+    const sec = Number(formData.layout_geometry?.graphicsTiming?.teamLogoIntro?.visibleDurationSec);
+    const dur = Number.isFinite(sec) && sec > 0 ? sec * 1000 : Number(formData.layout_geometry?.teamLogoIntro?.durationMs) || 5000;
+    tliAnimTimerRef.current = setTimeout(() => setIsTliPreviewAnimating(false), dur + 150);
+  };
+
+  const handlePlayTeamImageIntroPreview = () => {
+    if (tiiAnimTimerRef.current) clearTimeout(tiiAnimTimerRef.current);
+    setFullScreenPreviewMode('teamImageIntro');
+    setActiveWidget('teamImageIntro');
+    setSelectedCanvasId('teamImageIntro');
+    setIsTiiPreviewAnimating(false);
+    requestAnimationFrame(() => setIsTiiPreviewAnimating(true));
+    const sec = Number(formData.layout_geometry?.graphicsTiming?.teamImageIntro?.visibleDurationSec);
+    const dur = Number.isFinite(sec) && sec > 0 ? sec * 1000 : Number(formData.layout_geometry?.teamImageIntro?.pageDurationMs) || 5000;
+    tiiAnimTimerRef.current = setTimeout(() => setIsTiiPreviewAnimating(false), dur + 150);
   };
 
   const activeWsPreviewData = useMemo(() => {
@@ -1483,6 +1514,33 @@ const TemplateBuilder = () => {
                       : null
                   }
                   isMapIntroPreviewAnimating={isMiPreviewAnimating}
+                  previewTeamLogoIntro={
+                    fullScreenPreviewMode === 'teamLogoIntro' ||
+                    (fullScreenPreviewMode === 'none' && activeWidget === 'teamLogoIntro')
+                      ? {
+                          eventId: 'preview-tli',
+                          tournamentName: formData.template_name || 'CHAMPIONSHIP SERIES',
+                          gameName: formData.game_preset === 'Universal' ? 'BGMI' : formData.game_preset,
+                          orgLogoUrl: organization?.logo_url || null,
+                          teams: previewTeams,
+                        }
+                      : null
+                  }
+                  isTeamLogoIntroPreviewAnimating={isTliPreviewAnimating}
+                  previewTeamImageIntro={
+                    fullScreenPreviewMode === 'teamImageIntro' ||
+                    (fullScreenPreviewMode === 'none' && activeWidget === 'teamImageIntro')
+                      ? {
+                          eventId: 'preview-tii',
+                          tournamentName: formData.template_name || 'CHAMPIONSHIP SERIES',
+                          gameName: formData.game_preset === 'Universal' ? 'BGMI' : formData.game_preset,
+                          orgLogoUrl: organization?.logo_url || null,
+                          teams: previewTeams,
+                        }
+                      : null
+                  }
+                  isTeamImageIntroPreviewAnimating={isTiiPreviewAnimating}
+                  previewTeamImagePageIndex={tiiPreviewPageIdx}
                   previewVictory={
                     fullScreenPreviewMode === 'victory'
                       ? {
@@ -3045,6 +3103,92 @@ const TemplateBuilder = () => {
                       style={{ width: '100%', padding: '8px 12px', fontSize: '0.78rem' }}
                     >
                       {isMiPreviewAnimating ? 'Playing Map Intro...' : 'Preview Map Intro'}
+                    </button>
+                  </>
+                )}
+
+                {activeWidget === 'teamLogoIntro' && (
+                  <>
+                    <div className="inspector-toggle-list">
+                      <button
+                        type="button"
+                        onClick={() => updateTimingField('teamLogoIntro', { enabled: resolvedTiming.teamLogoIntro?.enabled === false })}
+                        className={`inspector-switch-row ${resolvedTiming.teamLogoIntro?.enabled !== false ? 'is-on' : ''}`}
+                      >
+                        <span>Enable Team Logo Introduction</span>
+                        <span>{resolvedTiming.teamLogoIntro?.enabled !== false ? 'ON' : 'OFF'}</span>
+                      </button>
+                    </div>
+                    <label className="coord-field" style={{ marginBottom: '10px' }}>
+                      <span>Display Duration (sec)</span>
+                      <input
+                        type="number"
+                        min={2}
+                        max={30}
+                        step={0.5}
+                        value={resolvedTiming.teamLogoIntro?.visibleDurationSec ?? 5}
+                        onChange={(e) => updateTimingField('teamLogoIntro', { visibleDurationSec: Number(e.target.value) })}
+                        className="coord-input"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handlePlayTeamLogoIntroPreview}
+                      className="btn-esports"
+                      style={{ width: '100%', padding: '8px 12px', fontSize: '0.78rem' }}
+                    >
+                      {isTliPreviewAnimating ? 'Playing Logo Intro...' : 'Preview Animation'}
+                    </button>
+                  </>
+                )}
+
+                {activeWidget === 'teamImageIntro' && (
+                  <>
+                    <div className="inspector-toggle-list">
+                      <button
+                        type="button"
+                        onClick={() => updateTimingField('teamImageIntro', { enabled: resolvedTiming.teamImageIntro?.enabled === false })}
+                        className={`inspector-switch-row ${resolvedTiming.teamImageIntro?.enabled !== false ? 'is-on' : ''}`}
+                      >
+                        <span>Enable Team Image Introduction</span>
+                        <span>{resolvedTiming.teamImageIntro?.enabled !== false ? 'ON' : 'OFF'}</span>
+                      </button>
+                    </div>
+                    <div className="coord-grid-2" style={{ marginBottom: '10px' }}>
+                      <label className="coord-field">
+                        <span>Page Hold Duration (sec)</span>
+                        <input
+                          type="number"
+                          min={2}
+                          max={30}
+                          step={0.5}
+                          value={resolvedTiming.teamImageIntro?.visibleDurationSec ?? 5}
+                          onChange={(e) => updateTimingField('teamImageIntro', { visibleDurationSec: Number(e.target.value) })}
+                          className="coord-input"
+                        />
+                      </label>
+                      <label className="coord-field">
+                        <span>Preview Page</span>
+                        <select
+                          value={tiiPreviewPageIdx}
+                          onChange={(e) => setTiiPreviewPageIdx(Number(e.target.value) || 0)}
+                          className="coord-input"
+                        >
+                          {Array.from({ length: Math.max(1, Math.ceil(previewTeams.length / 6)) }).map((_, i) => (
+                            <option key={i} value={i}>
+                              Page {i + 1}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handlePlayTeamImageIntroPreview}
+                      className="btn-esports"
+                      style={{ width: '100%', padding: '8px 12px', fontSize: '0.78rem' }}
+                    >
+                      {isTiiPreviewAnimating ? 'Playing Image Intro...' : 'Preview Animation'}
                     </button>
                   </>
                 )}

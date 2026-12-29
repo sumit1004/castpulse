@@ -78,6 +78,21 @@ const ControlPanel = () => {
   const [matchLabel, setMatchLabel] = useState('GAME 1');
   const [stageLabel, setStageLabel] = useState('GRAND FINALS');
   const userScopeKey = user?.id || user?.role || 'org';
+  const [broadcastTab, setBroadcastTab] = useState(() => {
+    try {
+      const saved = localStorage.getItem(`cp_broadcast_tab_${userScopeKey}_${id}`);
+      return saved === 'presentations' || saved === 'settings' ? saved : 'live_hud';
+    } catch {
+      return 'live_hud';
+    }
+  });
+  const [selectedPresentation, setSelectedPresentation] = useState(() => {
+    try {
+      return localStorage.getItem(`cp_selected_pres_${userScopeKey}_${id}`) || 'show_map_intro';
+    } catch {
+      return 'show_map_intro';
+    }
+  });
   const defaultWorkspaceMode = useMemo(() => {
     try {
       const saved = localStorage.getItem(`castpulse_cp_workspace_${userScopeKey}`);
@@ -180,6 +195,9 @@ const ControlPanel = () => {
   const {
     presentationState,
     activeMapIntro,
+    activeTeamLogoIntro,
+    activeTeamImageIntro,
+    teamImageIntroPageIndex,
     activeElimination,
     activeKillLeader,
     activeVictory,
@@ -190,6 +208,8 @@ const ControlPanel = () => {
     playbackMeta,
     nextScheduledKey,
     pendingCount,
+    lastCompletedGraphic,
+    lastMatchSnapshot,
     enqueueMapIntro,
     enqueueElimination,
     enqueueKillLeader,
@@ -218,16 +238,32 @@ const ControlPanel = () => {
     }
   );
 
+  const handleSelectBroadcastTab = (nextTab) => {
+    setBroadcastTab(nextTab);
+    try {
+      localStorage.setItem(`cp_broadcast_tab_${userScopeKey}_${id}`, nextTab);
+    } catch {}
+  };
+
+  const handleSelectPresentationOption = (nextPres) => {
+    setSelectedPresentation(nextPres);
+    try {
+      localStorage.setItem(`cp_selected_pres_${userScopeKey}_${id}`, nextPres);
+    } catch {}
+  };
+
+  const handlePlaySelectedPresentation = () => {
+    if (!permissions.can_manage_overlay) return;
+    if (selectedPresentation === 'overall_standings') {
+      handleToggleOverallBoard();
+      return;
+    }
+    sendDirectorAction(selectedPresentation);
+  };
+
   const sendDirectorAction = (action) => {
     if (!socket || !tournament?.stream_key) return;
     socket.emit('director_action', { streamKey: tournament.stream_key, action });
-    if (action === 'stop_current') stopCurrentGraphic();
-    else if (action === 'cancel_pending') cancelPendingGraphic();
-    else if (action === 'replay_current') replayCurrentGraphic();
-    else if (action === 'return_gameplay') {
-      clearAllAnimations('return_gameplay');
-      setShowOverallBoard(false);
-    }
   };
 
   const {
@@ -470,7 +506,7 @@ const ControlPanel = () => {
       }
     };
 
-    const handleSyncRoomState = ({ controls, timer, tournament: tMeta, prediction: syncPred, matchEnding, mapIntro, presentation, crewPresence: syncPresence } = {}) => {
+    const handleSyncRoomState = ({ controls, timer, tournament: tMeta, prediction: syncPred, matchEnding, mapIntro, teamIntro, presentation, crewPresence: syncPresence } = {}) => {
       if (tMeta) {
         setTournament((prev) => ({ ...(prev || {}), ...tMeta }));
       }
@@ -503,11 +539,11 @@ const ControlPanel = () => {
         if (controls.predictionEnabled !== undefined) {
           setPredictionEnabled(Boolean(controls.predictionEnabled));
         }
-        if (controls.hideAll === false && !mapIntro && !matchEnding) {
+        if (controls.hideAll === false && !mapIntro && !teamIntro && !matchEnding) {
           clearAllAnimations();
         }
       }
-      syncPresentationFromServer(presentation, matchEnding, mapIntro, controls);
+      syncPresentationFromServer(presentation, matchEnding, mapIntro, controls, teamIntro);
       if (timer) {
         setTimerState({
           running: Boolean(timer.running),
@@ -600,7 +636,7 @@ const ControlPanel = () => {
       if (!data?.action) return;
       if (data.action === 'stop_current') stopCurrentGraphic();
       else if (data.action === 'cancel_pending') cancelPendingGraphic();
-      else if (data.action === 'replay_current') replayCurrentGraphic();
+      else if (data.action === 'replay_current') replayCurrentGraphic(data.fallbackGraphic || null);
       else if (data.action === 'return_gameplay') {
         clearAllAnimations('return_gameplay');
         setShowOverallBoard(false);
@@ -1465,7 +1501,7 @@ const ControlPanel = () => {
                 .join(' • ')}
             >
               <span className="topbar-presence-dot" />
-              Crew Online: {crewPresence.count}
+              Crew: {crewPresence.count}
             </span>
           )}
           {isCrew && (
@@ -1495,8 +1531,8 @@ const ControlPanel = () => {
           <div className="cp-workspace-switcher" role="group" aria-label="Workspace Mode">
             {[
               { id: 'combined', label: 'Combined' },
-              { id: 'scoring', label: 'Scoring Only' },
-              { id: 'broadcast', label: 'Broadcast Only' },
+              { id: 'scoring', label: 'Scoring' },
+              { id: 'broadcast', label: 'Broadcast' },
             ].map((wm) => (
               <button
                 key={wm.id}
@@ -1517,7 +1553,7 @@ const ControlPanel = () => {
               className="topbar-points-btn"
               title="Edit Tournament Details & Roster"
             >
-              Edit Tournament
+              Edit
             </button>
           )}
 
@@ -1528,7 +1564,7 @@ const ControlPanel = () => {
             disabled={!permissions.can_manage_overlay}
             title={permissions.can_manage_overlay ? (showOverallBoard ? 'Exit Overall Board' : 'View Overall Leaderboard') : 'Disabled: Requires Overlay permission'}
           >
-            {showOverallBoard ? 'Exit Overall Board' : 'View Overall Leaderboard'}
+            {showOverallBoard ? 'Exit LB' : 'Overall LB'}
           </button>
 
           <button
@@ -1538,7 +1574,7 @@ const ControlPanel = () => {
             disabled={!permissions.can_update_kills && !permissions.can_manage_players}
             title={permissions.can_update_kills || permissions.can_manage_players ? 'Update Points Table' : 'Disabled: Requires Kills/Players permission'}
           >
-            Update Points Table
+            Points Table
           </button>
 
           <button
@@ -1579,8 +1615,8 @@ const ControlPanel = () => {
             <kbd className="shortcut-kbd">H</kbd>
           </button>
 
-          <button type="button" onClick={copyObsUrl} className="btn-esports topbar-copy-btn">
-            {copiedUrl ? 'Copied OBS Link' : 'Copy OBS Link'}
+          <button type="button" onClick={copyObsUrl} className="btn-esports topbar-copy-btn" title="Copy OBS Browser Source URL">
+            {copiedUrl ? 'Copied!' : 'Copy OBS'}
           </button>
         </div>
       </header>
@@ -1877,6 +1913,9 @@ const ControlPanel = () => {
                 eliminationBanner={activeElimination}
                 newKillLeaderBanner={activeKillLeader}
                 mapIntroBanner={activeMapIntro}
+                teamLogoIntroBanner={activeTeamLogoIntro}
+                teamImageIntroBanner={activeTeamImageIntro}
+                teamImageIntroPageIndex={teamImageIntroPageIndex}
                 winnerBanner={activeVictory}
                 winnerStatsBanner={activeWinnerStats}
                 top3Banner={activeTop3}
@@ -1899,48 +1938,16 @@ const ControlPanel = () => {
             </div>
           </div>
 
-          <div className="quick-triggers-card">
+          <div className="quick-triggers-card" aria-label="Broadcast Controls">
             <div className="quick-triggers-head">
-              <span className="quick-triggers-title">MATCH TIMER &amp; HUD CONTROLS</span>
+              <span className="quick-triggers-title">BROADCAST CONTROLS</span>
               {(() => {
                 const st = getPresentationStatusBadge(presentationState, widgetVisibility.hideAll);
                 return <span className={`cp-presentation-status-pill ${st.cls}`}>{st.label}</span>;
               })()}
             </div>
 
-            {/* Match Presentation Lifecycle: START MATCH & Manual SHOW ALL HUD */}
-            <div className="cp-match-action-row">
-              <button
-                type="button"
-                onClick={handleStartMatch}
-                className="cp-start-match-btn"
-                disabled={!permissions.can_manage_overlay || isCompleted || isCinematicPresentationState(presentationState)}
-                title={
-                  isCompleted
-                    ? 'Locked: Tournament completed'
-                    : isCinematicPresentationState(presentationState)
-                      ? 'Presentation currently playing'
-                      : 'Start Match & Trigger Cinematic Map Introduction (HUD remains hidden until SHOW ALL HUD)'
-                }
-              >
-                START MATCH
-              </button>
-              <button
-                type="button"
-                onClick={handleShowAllHud}
-                className={`cp-show-hud-btn ${!widgetVisibility.hideAll && !hideOrdinaryHud ? 'is-active' : ''}`}
-                disabled={!permissions.can_manage_overlay || isCinematicPresentationState(presentationState)}
-                title={
-                  isCinematicPresentationState(presentationState)
-                    ? 'Cannot activate HUD while cinematic presentation is playing'
-                    : 'Reveal enabled live broadcast HUD elements'
-                }
-              >
-                SHOW ALL HUD
-              </button>
-            </div>
-
-            {/* Compact Match Timer Controller */}
+            {/* Permanently Visible Essential Controls */}
             <form onSubmit={handleSetManualTimer} className="timer-control-bar">
               <span className="timer-readout">{timerDisplay}</span>
               <button
@@ -1948,7 +1955,6 @@ const ControlPanel = () => {
                 onClick={handleToggleTimer}
                 className={`timer-btn ${timerState.running ? 'is-pause' : 'is-start'}`}
                 disabled={!permissions.can_manage_overlay}
-                style={{ opacity: permissions.can_manage_overlay ? 1 : 0.45, cursor: permissions.can_manage_overlay ? 'pointer' : 'not-allowed' }}
                 title={permissions.can_manage_overlay ? (timerState.running ? 'Pause' : 'Start') : 'Disabled: Requires Overlay permission'}
               >
                 {timerState.running ? 'Pause' : 'Start'}
@@ -1958,7 +1964,6 @@ const ControlPanel = () => {
                 onClick={handleResetTimer}
                 className="timer-btn"
                 disabled={!permissions.can_manage_overlay}
-                style={{ opacity: permissions.can_manage_overlay ? 1 : 0.45, cursor: permissions.can_manage_overlay ? 'pointer' : 'not-allowed' }}
                 title={permissions.can_manage_overlay ? 'Reset Timer' : 'Disabled: Requires Overlay permission'}
               >
                 Reset
@@ -1976,316 +1981,419 @@ const ControlPanel = () => {
                 type="submit"
                 className="timer-btn"
                 disabled={!permissions.can_manage_overlay}
-                style={{ opacity: permissions.can_manage_overlay ? 1 : 0.45, cursor: permissions.can_manage_overlay ? 'pointer' : 'not-allowed' }}
                 title={permissions.can_manage_overlay ? 'Set Timer' : 'Disabled: Requires Overlay permission'}
               >
                 Set
               </button>
             </form>
 
-            {/* Independent Broadcast Animation Settings (Compact Grid) */}
-            <div className="cp-anim-toggles-grid" role="group" aria-label="Broadcast Animation Settings">
+            <div className="cp-essential-action-row">
               <button
                 type="button"
-                onClick={handleToggleMapIntro}
-                className={`cp-anim-toggle-chip ${mapIntroEnabled ? 'is-on' : 'is-off'}`}
-                disabled={!permissions.can_manage_overlay}
-                title="Toggle Full-Screen Cinematic Map Introduction on START MATCH"
+                onClick={handleStartMatch}
+                className="cp-start-match-btn"
+                disabled={
+                  !permissions.can_manage_overlay ||
+                  isCompleted ||
+                  isCinematicPresentationState(presentationState) ||
+                  presentationState === PRESENTATION_STATES.LIVE_HUD ||
+                  presentationState === PRESENTATION_STATES.WAITING_FOR_HUD
+                }
+                title={
+                  isCompleted
+                    ? 'Locked: Tournament completed'
+                    : isCinematicPresentationState(presentationState)
+                      ? 'Presentation currently playing'
+                      : presentationState === PRESENTATION_STATES.LIVE_HUD || presentationState === PRESENTATION_STATES.WAITING_FOR_HUD
+                        ? 'Match already started (use + Next Match for the next match)'
+                        : 'Start Match & Trigger Cinematic Map Introduction'
+                }
               >
-                <span>Map Intro</span>
-                <span className={`cp-toggle-pill ${mapIntroEnabled ? 'is-on' : 'is-off'}`}>
-                  {mapIntroEnabled ? 'ON' : 'OFF'}
-                </span>
+                START MATCH
               </button>
-
               <button
                 type="button"
-                onClick={handleToggleTeamElimAnim}
-                className={`cp-anim-toggle-chip ${teamElimAnimEnabled ? 'is-on' : 'is-off'}`}
+                onClick={handleToggleHideAll}
+                className={`master-clean-btn ${widgetVisibility.hideAll ? 'is-hidden-active' : ''}`}
                 disabled={!permissions.can_manage_overlay}
-                title="Toggle Team Elimination Feed Banner (Team elimination & scoring unaffected)"
+                title={permissions.can_manage_overlay ? 'Toggle Clean Screen / Show All HUD (Press H)' : 'Disabled: Requires Overlay permission'}
               >
-                <span>Team Elim</span>
-                <span className={`cp-toggle-pill ${teamElimAnimEnabled ? 'is-on' : 'is-off'}`}>
-                  {teamElimAnimEnabled ? 'ON' : 'OFF'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleToggleVictoryAnimation}
-                className={`cp-anim-toggle-chip ${victoryAnimationEnabled ? 'is-on' : 'is-off'}`}
-                disabled={!permissions.can_manage_overlay}
-                title="Toggle Booyah / Chicken Dinner / Champion Rush Victory Animations"
-              >
-                <span>Victory Anim</span>
-                <span className={`cp-toggle-pill ${victoryAnimationEnabled ? 'is-on' : 'is-off'}`}>
-                  {victoryAnimationEnabled ? 'ON' : 'OFF'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleToggleWinnerStats}
-                className={`cp-anim-toggle-chip ${winnerStatsEnabled ? 'is-on' : 'is-off'}`}
-                disabled={!permissions.can_manage_overlay}
-                title="Toggle Post-Match Winning Team Statistics Presentation"
-              >
-                <span>Winner Stats</span>
-                <span className={`cp-toggle-pill ${winnerStatsEnabled ? 'is-on' : 'is-off'}`}>
-                  {winnerStatsEnabled ? 'ON' : 'OFF'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleToggleKillLeader}
-                className={`cp-anim-toggle-chip ${killLeaderEnabled ? 'is-on' : 'is-off'}`}
-                disabled={!permissions.can_manage_overlay}
-                title="Toggle Automatic New Kill Leader Animations"
-              >
-                <span>Kill Leader</span>
-                <span className={`cp-toggle-pill ${killLeaderEnabled ? 'is-on' : 'is-off'}`}>
-                  {killLeaderEnabled ? 'ON' : 'OFF'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleTogglePrediction}
-                className={`cp-anim-toggle-chip ${predictionEnabled ? 'is-on' : 'is-off'}`}
-                disabled={!permissions.can_manage_overlay}
-                title="Toggle Live Win Prediction in Top 4 Box"
-              >
-                <span>Prediction</span>
-                <span className={`cp-toggle-pill ${predictionEnabled ? 'is-on' : 'is-off'}`}>
-                  {predictionEnabled ? 'ON' : 'OFF'}
+                <span>
+                  {isCinematicPresentationState(presentationState)
+                    ? 'CANCEL'
+                    : widgetVisibility.hideAll
+                      ? 'SHOW ALL HUD'
+                      : 'CLEAN SCREEN'}
                 </span>
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={handleToggleHideAll}
-              className={`master-clean-btn is-full ${widgetVisibility.hideAll ? 'is-hidden-active' : ''}`}
-              disabled={!permissions.can_manage_overlay}
-              style={{ opacity: permissions.can_manage_overlay ? 1 : 0.45, cursor: permissions.can_manage_overlay ? 'pointer' : 'not-allowed' }}
-              title={permissions.can_manage_overlay ? 'Emergency Clean Screen Override (Press H)' : 'Disabled: Requires Overlay permission'}
-            >
-              {widgetVisibility.hideAll && !isCinematicPresentationState(presentationState) ? (
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="15" height="15">
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-              ) : (
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="15" height="15">
-                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
-                  <line x1="1" y1="1" x2="23" y2="23" />
-                </svg>
+            {/* Segmented Tab Bar */}
+            <div className="cp-bc-tabs" role="tablist" aria-label="Broadcast Control Sections">
+              {[
+                { id: 'live_hud', label: 'Live HUD' },
+                { id: 'presentations', label: 'Presentations' },
+                { id: 'settings', label: 'Settings' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={broadcastTab === tab.id}
+                  className={`cp-bc-tab ${broadcastTab === tab.id ? 'is-active' : ''}`}
+                  onClick={() => handleSelectBroadcastTab(tab.id)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Stable Tab Content Area */}
+            <div className="cp-bc-tab-panel" role="tabpanel">
+              {broadcastTab === 'live_hud' && (() => {
+                const aliveSquads = teams.filter((t) => !t.is_eliminated).length;
+                const top4Eligible = Boolean(widgetVisibility.showTop4);
+                const top4ActuallyVisible = top4Eligible && !widgetVisibility.hideAll && aliveSquads <= 4 && aliveSquads > 0;
+                return (
+                  <div className="cp-bc-tab-body">
+                    <div className="cp-bc-toggle-grid">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleWidget('showLeaderboard')}
+                        className={`trigger-switch-btn ${widgetVisibility.showLeaderboard && !widgetVisibility.hideAll ? 'is-on' : ''}`}
+                        disabled={!permissions.can_manage_overlay}
+                      >
+                        <span>Leaderboard</span>
+                        <span>{widgetVisibility.showLeaderboard ? (widgetVisibility.hideAll ? 'READY' : 'ON') : 'OFF'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleWidget('showTelemetryBar')}
+                        className={`trigger-switch-btn ${widgetVisibility.showTelemetryBar && !widgetVisibility.hideAll ? 'is-on' : ''}`}
+                        disabled={!permissions.can_manage_overlay}
+                      >
+                        <span>Telemetry Bar</span>
+                        <span>{widgetVisibility.showTelemetryBar ? (widgetVisibility.hideAll ? 'READY' : 'ON') : 'OFF'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleWidget('showMatchRibbon')}
+                        className={`trigger-switch-btn ${widgetVisibility.showMatchRibbon && !widgetVisibility.hideAll ? 'is-on' : ''}`}
+                        disabled={!permissions.can_manage_overlay}
+                      >
+                        <span>Match Ribbon</span>
+                        <span>{widgetVisibility.showMatchRibbon ? (widgetVisibility.hideAll ? 'READY' : 'ON') : 'OFF'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleWidget('showTop4')}
+                        className={`trigger-switch-btn ${top4ActuallyVisible ? 'is-on' : ''}`}
+                        disabled={!permissions.can_manage_overlay}
+                        title={top4Eligible && !top4ActuallyVisible ? `Enabled — auto-appears at <=4 alive squads (currently ${aliveSquads})` : 'Toggle Top 4 Box'}
+                      >
+                        <span>Top 4 Box</span>
+                        <span>{!top4Eligible ? 'OFF' : top4ActuallyVisible ? 'ON' : 'ARMED'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleWidget('showTournamentPill')}
+                        className={`trigger-switch-btn ${widgetVisibility.showTournamentPill && !widgetVisibility.hideAll ? 'is-on' : ''}`}
+                        disabled={!permissions.can_manage_overlay}
+                      >
+                        <span>Header Pill</span>
+                        <span>{widgetVisibility.showTournamentPill ? (widgetVisibility.hideAll ? 'READY' : 'ON') : 'OFF'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleWidget('showTotalPts')}
+                        className={`trigger-switch-btn ${widgetVisibility.showTotalPts ? 'is-on' : ''}`}
+                        disabled={!permissions.can_manage_overlay}
+                      >
+                        <span>Total Points</span>
+                        <span>{widgetVisibility.showTotalPts ? 'SHOW' : 'HIDDEN'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleWidget('showExtraGraphics')}
+                        className={`trigger-switch-btn ${widgetVisibility.showExtraGraphics && !widgetVisibility.hideAll ? 'is-on' : ''}`}
+                        disabled={!permissions.can_manage_overlay}
+                      >
+                        <span>Extra Graphics</span>
+                        <span>{widgetVisibility.showExtraGraphics ? (widgetVisibility.hideAll ? 'READY' : 'ON') : 'OFF'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleWinner(topTeam)}
+                        className="trigger-winner-btn"
+                        disabled={!permissions.can_manage_players || isCompleted}
+                        title={isCompleted ? 'Locked: Tournament completed' : 'Declare actual match winner (updates official match results)'}
+                      >
+                        Declare Winner
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {broadcastTab === 'presentations' && (() => {
+                const canStop =
+                  isCinematicPresentationState(presentationState) ||
+                  Boolean(activeElimination) ||
+                  Boolean(activeKillLeader) ||
+                  Boolean(showOverallBoard);
+                const canReplay = Boolean(
+                  activeMapIntro ||
+                  activeTeamLogoIntro ||
+                  activeTeamImageIntro ||
+                  activeVictory ||
+                  activeWinnerStats ||
+                  activeTop3 ||
+                  activeElimination ||
+                  activeKillLeader ||
+                  lastCompletedGraphic?.key ||
+                  lastMatchSnapshot
+                );
+                const canCancelQ = pendingCount > 0 || Boolean(nextScheduledKey);
+                const isLogoActive = presentationState === PRESENTATION_STATES.TEAM_LOGO_INTRO_PLAYING;
+                const isImageActive = presentationState === PRESENTATION_STATES.TEAM_IMAGE_INTRO_PLAYING;
+                const isMapActive = presentationState === PRESENTATION_STATES.MAP_INTRO_PLAYING;
+                const isVictoryActive =
+                  presentationState === PRESENTATION_STATES.VICTORY_PLAYING ||
+                  presentationState === PRESENTATION_STATES.CHAMPIONSHIP_PLAYING;
+                const isStatsActive = presentationState === PRESENTATION_STATES.WINNER_STATS_PLAYING;
+                const isTop3Active = presentationState === PRESENTATION_STATES.TOP3_PLAYING;
+                const otherCinematicPlaying = isCinematicPresentationState(presentationState);
+
+                return (
+                  <div className="cp-bc-tab-body">
+                    <div className="cp-director-meta">
+                      <span>
+                        Status:{' '}
+                        <strong>
+                          {playbackMeta?.activeKey
+                            ? `${playbackMeta.activeKey.toUpperCase()} (${Math.ceil((playbackMeta.remainingMs || 0) / 1000)}s)`
+                            : presentationState}
+                        </strong>
+                      </span>
+                      <span>
+                        Next: <strong>{nextScheduledKey || 'None'}</strong>
+                        {pendingCount > 0 ? ` • Q:${pendingCount}` : ''}
+                      </span>
+                    </div>
+
+                    <div className="cp-bc-pres-grid" role="group" aria-label="Broadcast Presentations">
+                      <button
+                        type="button"
+                        onClick={() => sendDirectorAction('show_team_logo_intro')}
+                        className={`cp-bc-pres-btn ${isLogoActive ? 'is-playing' : ''}`}
+                        disabled={!permissions.can_manage_overlay || (otherCinematicPlaying && !isLogoActive)}
+                        title={isLogoActive ? 'Stop Team Logo Introduction' : 'Play Team Logo Introduction'}
+                      >
+                        {isLogoActive ? 'Stop Logo Intro' : 'Team Logo Intro'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => sendDirectorAction('show_team_image_intro')}
+                        className={`cp-bc-pres-btn ${isImageActive ? 'is-playing' : ''}`}
+                        disabled={!permissions.can_manage_overlay || (otherCinematicPlaying && !isImageActive)}
+                        title={isImageActive ? 'Stop Team Image Introduction' : 'Play Team Image Introduction (6/page)'}
+                      >
+                        {isImageActive ? 'Stop Teams Img' : 'Teams Image'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => sendDirectorAction('show_map_intro')}
+                        className={`cp-bc-pres-btn ${isMapActive ? 'is-playing' : ''}`}
+                        disabled={!permissions.can_manage_overlay || (otherCinematicPlaying && !isMapActive)}
+                        title="Play Map Introduction"
+                      >
+                        Map Intro
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => sendDirectorAction('show_victory')}
+                        className={`cp-bc-pres-btn ${isVictoryActive ? 'is-playing' : ''}`}
+                        disabled={!permissions.can_manage_overlay || (otherCinematicPlaying && !isVictoryActive)}
+                        title="Play Victory Presentation"
+                      >
+                        {tournament.game_name === 'Free Fire' ? 'BOOYAH!' : tournament.game_name === 'ScarFall' ? 'VICTORY' : 'WWCD'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => sendDirectorAction('show_winner_stats')}
+                        className={`cp-bc-pres-btn ${isStatsActive ? 'is-playing' : ''}`}
+                        disabled={!permissions.can_manage_overlay || (otherCinematicPlaying && !isStatsActive)}
+                        title="Play Winner Statistics"
+                      >
+                        Winner Stats
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => sendDirectorAction('show_top3')}
+                        className={`cp-bc-pres-btn ${isTop3Active ? 'is-playing' : ''}`}
+                        disabled={!permissions.can_manage_overlay || (otherCinematicPlaying && !isTop3Active)}
+                        title="Play Top 3 Teams Podium"
+                      >
+                        Top 3 Podium
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleOverallBoard()}
+                        className={`cp-bc-pres-btn is-wide ${showOverallBoard ? 'is-active' : ''}`}
+                        disabled={!permissions.can_manage_overlay}
+                        title={showOverallBoard ? 'Exit Overall Standings' : 'Show Overall Standings'}
+                      >
+                        {showOverallBoard ? 'Exit Overall LB' : 'Overall Standings'}
+                      </button>
+                    </div>
+
+                    <div className="cp-bc-playback-row">
+                      <button
+                        type="button"
+                        className="cp-dir-btn"
+                        disabled={!permissions.can_manage_overlay || !canReplay}
+                        onClick={() => sendDirectorAction('replay_current')}
+                        title="Replay current or last presentation"
+                      >
+                        Replay
+                      </button>
+                      <button
+                        type="button"
+                        className="cp-dir-btn is-warn"
+                        disabled={!permissions.can_manage_overlay || !canStop}
+                        onClick={() => {
+                          if (showOverallBoard && !isCinematicPresentationState(presentationState)) {
+                            handleToggleOverallBoard();
+                          } else {
+                            sendDirectorAction('stop_current');
+                          }
+                        }}
+                        title="Stop active presentation"
+                      >
+                        Stop
+                      </button>
+                      <button
+                        type="button"
+                        className="cp-dir-btn is-warn"
+                        disabled={!permissions.can_manage_overlay || !canCancelQ}
+                        onClick={() => sendDirectorAction('cancel_pending')}
+                        title="Cancel pending queued graphics"
+                      >
+                        Cancel Q
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="cp-dir-return-btn"
+                      disabled={!permissions.can_manage_overlay}
+                      onClick={() => sendDirectorAction('return_gameplay')}
+                    >
+                      RETURN TO MAIN GAMEPLAY SCENE
+                    </button>
+                  </div>
+                );
+              })()}
+
+              {broadcastTab === 'settings' && (
+                <div className="cp-bc-tab-body">
+                  <div className="cp-bc-toggle-grid" role="group" aria-label="Automatic Animation Preferences">
+                    <button
+                      type="button"
+                      onClick={handleToggleMapIntro}
+                      className={`cp-anim-toggle-chip ${mapIntroEnabled ? 'is-on' : 'is-off'}`}
+                      disabled={!permissions.can_manage_overlay}
+                      title="Auto-play Map Introduction on START MATCH"
+                    >
+                      <span>Map Intro</span>
+                      <span className={`cp-toggle-pill ${mapIntroEnabled ? 'is-on' : 'is-off'}`}>
+                        {mapIntroEnabled ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleToggleTeamElimAnim}
+                      className={`cp-anim-toggle-chip ${teamElimAnimEnabled ? 'is-on' : 'is-off'}`}
+                      disabled={!permissions.can_manage_overlay}
+                      title="Auto-play Team Elimination Feed Banner"
+                    >
+                      <span>Team Elim</span>
+                      <span className={`cp-toggle-pill ${teamElimAnimEnabled ? 'is-on' : 'is-off'}`}>
+                        {teamElimAnimEnabled ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleToggleVictoryAnimation}
+                      className={`cp-anim-toggle-chip ${victoryAnimationEnabled ? 'is-on' : 'is-off'}`}
+                      disabled={!permissions.can_manage_overlay}
+                      title="Auto-play Victory Animation on match completion"
+                    >
+                      <span>Victory Anim</span>
+                      <span className={`cp-toggle-pill ${victoryAnimationEnabled ? 'is-on' : 'is-off'}`}>
+                        {victoryAnimationEnabled ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleToggleWinnerStats}
+                      className={`cp-anim-toggle-chip ${winnerStatsEnabled ? 'is-on' : 'is-off'}`}
+                      disabled={!permissions.can_manage_overlay}
+                      title="Auto-play Winner Statistics after Victory"
+                    >
+                      <span>Winner Stats</span>
+                      <span className={`cp-toggle-pill ${winnerStatsEnabled ? 'is-on' : 'is-off'}`}>
+                        {winnerStatsEnabled ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleToggleKillLeader}
+                      className={`cp-anim-toggle-chip ${killLeaderEnabled ? 'is-on' : 'is-off'}`}
+                      disabled={!permissions.can_manage_overlay}
+                      title="Auto-play New Kill Leader Banner"
+                    >
+                      <span>Kill Leader</span>
+                      <span className={`cp-toggle-pill ${killLeaderEnabled ? 'is-on' : 'is-off'}`}>
+                        {killLeaderEnabled ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleTogglePrediction}
+                      className={`cp-anim-toggle-chip ${predictionEnabled ? 'is-on' : 'is-off'}`}
+                      disabled={!permissions.can_manage_overlay}
+                      title="Enable Live Win Prediction in Top 4 Box"
+                    >
+                      <span>Win Prediction</span>
+                      <span className={`cp-toggle-pill ${predictionEnabled ? 'is-on' : 'is-off'}`}>
+                        {predictionEnabled ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
+                  </div>
+                  <div className="cp-bc-settings-note">
+                    Automatic trigger preferences only — changing these does not play graphics immediately.
+                  </div>
+                </div>
               )}
-              <span>
-                {isCinematicPresentationState(presentationState)
-                  ? 'CANCEL PRESENTATION (CLEAN SCREEN)'
-                  : widgetVisibility.hideAll
-                    ? 'HUD HIDDEN (PRESS SHOW ALL HUD)'
-                    : 'HIDE ALL HUD (CLEAN SCREEN)'}
-              </span>
-            </button>
-
-            <div className="quick-triggers-grid">
-              <button
-                type="button"
-                onClick={() => handleToggleWidget('showTotalPts')}
-                className={`trigger-switch-btn ${widgetVisibility.showTotalPts ? 'is-on' : ''}`}
-                disabled={!permissions.can_manage_overlay}
-                style={{ opacity: permissions.can_manage_overlay ? 1 : 0.45, cursor: permissions.can_manage_overlay ? 'pointer' : 'not-allowed' }}
-                title={permissions.can_manage_overlay ? 'Toggle Total Points' : 'Disabled: Requires Overlay permission'}
-              >
-                <span>Total Points</span>
-                <span>{widgetVisibility.showTotalPts ? 'SHOW' : 'HIDDEN'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleToggleWidget('showTelemetryBar')}
-                className={`trigger-switch-btn ${widgetVisibility.showTelemetryBar && !widgetVisibility.hideAll ? 'is-on' : ''}`}
-                disabled={!permissions.can_manage_overlay}
-                style={{ opacity: permissions.can_manage_overlay ? 1 : 0.45, cursor: permissions.can_manage_overlay ? 'pointer' : 'not-allowed' }}
-                title={permissions.can_manage_overlay ? 'Toggle Telemetry Bar' : 'Disabled: Requires Overlay permission'}
-              >
-                <span>Telemetry Bar</span>
-                <span>{widgetVisibility.showTelemetryBar ? 'ON' : 'OFF'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleToggleWidget('showLeaderboard')}
-                className={`trigger-switch-btn ${widgetVisibility.showLeaderboard && !widgetVisibility.hideAll ? 'is-on' : ''}`}
-                disabled={!permissions.can_manage_overlay}
-                style={{ opacity: permissions.can_manage_overlay ? 1 : 0.45, cursor: permissions.can_manage_overlay ? 'pointer' : 'not-allowed' }}
-                title={permissions.can_manage_overlay ? 'Toggle Leaderboard' : 'Disabled: Requires Overlay permission'}
-              >
-                <span>Leaderboard</span>
-                <span>{widgetVisibility.showLeaderboard ? 'ON' : 'OFF'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleToggleWidget('showMatchRibbon')}
-                className={`trigger-switch-btn ${widgetVisibility.showMatchRibbon && !widgetVisibility.hideAll ? 'is-on' : ''}`}
-                disabled={!permissions.can_manage_overlay}
-                style={{ opacity: permissions.can_manage_overlay ? 1 : 0.45, cursor: permissions.can_manage_overlay ? 'pointer' : 'not-allowed' }}
-                title={permissions.can_manage_overlay ? 'Toggle Match Ribbon' : 'Disabled: Requires Overlay permission'}
-              >
-                <span>Match Ribbon</span>
-                <span>{widgetVisibility.showMatchRibbon ? 'ON' : 'OFF'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleToggleWidget('showTop4')}
-                className={`trigger-switch-btn ${widgetVisibility.showTop4 && !widgetVisibility.hideAll ? 'is-on' : ''}`}
-                disabled={!permissions.can_manage_overlay}
-                style={{ opacity: permissions.can_manage_overlay ? 1 : 0.45, cursor: permissions.can_manage_overlay ? 'pointer' : 'not-allowed' }}
-                title={permissions.can_manage_overlay ? 'Toggle Top 4' : 'Disabled: Requires Overlay permission'}
-              >
-                <span>Top 4 Box</span>
-                <span>{widgetVisibility.showTop4 ? 'ON' : 'OFF'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleToggleWidget('showTournamentPill')}
-                className={`trigger-switch-btn ${widgetVisibility.showTournamentPill && !widgetVisibility.hideAll ? 'is-on' : ''}`}
-                disabled={!permissions.can_manage_overlay}
-                style={{ opacity: permissions.can_manage_overlay ? 1 : 0.45, cursor: permissions.can_manage_overlay ? 'pointer' : 'not-allowed' }}
-                title={permissions.can_manage_overlay ? 'Toggle Header Pill' : 'Disabled: Requires Overlay permission'}
-              >
-                <span>Header Pill</span>
-                <span>{widgetVisibility.showTournamentPill ? 'ON' : 'OFF'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleToggleWidget('showExtraGraphics')}
-                className={`trigger-switch-btn ${widgetVisibility.showExtraGraphics && !widgetVisibility.hideAll ? 'is-on' : ''}`}
-                disabled={!permissions.can_manage_overlay}
-                style={{ opacity: permissions.can_manage_overlay ? 1 : 0.45, cursor: permissions.can_manage_overlay ? 'pointer' : 'not-allowed' }}
-                title={permissions.can_manage_overlay ? 'Toggle Extra Graphics' : 'Disabled: Requires Overlay permission'}
-              >
-                <span>Extra Graphics</span>
-                <span>{widgetVisibility.showExtraGraphics ? 'ON' : 'OFF'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleWinner(topTeam)}
-                className="trigger-winner-btn"
-                disabled={!permissions.can_manage_players || isCompleted}
-                style={{ opacity: permissions.can_manage_players && !isCompleted ? 1 : 0.45, cursor: permissions.can_manage_players && !isCompleted ? 'pointer' : 'not-allowed' }}
-                title={isCompleted ? 'Locked: Tournament completed' : permissions.can_manage_players ? 'Trigger Winner Reveal' : 'Disabled: Requires Players permission'}
-              >
-                Trigger Winner
-              </button>
-            </div>
-
-            {/* Dedicated Broadcast Director Controls (Live Playback State & Manual Scene Triggers) */}
-            <div className="cp-director-box" aria-label="Broadcast Director Controls">
-              <div className="cp-director-head">
-                <span className="cp-director-title">DIRECTOR PLAYBACK</span>
-                <span className="cp-director-state">
-                  {playbackMeta?.activeKey
-                    ? `${playbackMeta.activeKey.toUpperCase()} • ${Math.ceil((playbackMeta.remainingMs || 0) / 1000)}s`
-                    : presentationState}
-                  {pendingCount > 0 ? ` • Q:${pendingCount}` : ''}
-                </span>
-              </div>
-              <div className="cp-director-meta">
-                <span>Next: <strong>{nextScheduledKey || 'None'}</strong></span>
-                <span>Mode: <strong>{overlayTemplate?.layout_geometry?.graphicsTiming?.winnerStats?.triggerMode || 'manual_auto'}</strong></span>
-              </div>
-              <div className="cp-director-grid">
-                <button
-                  type="button"
-                  className="cp-dir-btn"
-                  disabled={!permissions.can_manage_overlay}
-                  onClick={() => sendDirectorAction('show_map_intro')}
-                  title="Show Map Introduction on live broadcast"
-                >
-                  Map Intro
-                </button>
-                <button
-                  type="button"
-                  className="cp-dir-btn"
-                  disabled={!permissions.can_manage_overlay}
-                  onClick={() => sendDirectorAction('show_victory')}
-                  title="Show BOOYAH / Chicken Dinner"
-                >
-                  {tournament.game_name === 'Free Fire' ? 'BOOYAH!' : tournament.game_name === 'ScarFall' ? 'VICTORY' : 'WWCD'}
-                </button>
-                <button
-                  type="button"
-                  className="cp-dir-btn"
-                  disabled={!permissions.can_manage_overlay}
-                  onClick={() => sendDirectorAction('show_winner_stats')}
-                  title="Show Winner Team Statistics"
-                >
-                  Winner Stats
-                </button>
-                <button
-                  type="button"
-                  className="cp-dir-btn"
-                  disabled={!permissions.can_manage_overlay}
-                  onClick={() => sendDirectorAction('show_top3')}
-                  title="Show Top 3 Teams Performance Podium"
-                >
-                  Top 3 Podium
-                </button>
-                <button
-                  type="button"
-                  className={`cp-dir-btn ${showOverallBoard ? 'is-active' : ''}`}
-                  disabled={!permissions.can_manage_overlay}
-                  onClick={() => handleToggleOverallBoard()}
-                  title="View Overall Leaderboard"
-                >
-                  Overall LB
-                </button>
-                <button
-                  type="button"
-                  className="cp-dir-btn"
-                  disabled={!permissions.can_manage_overlay}
-                  onClick={() => sendDirectorAction('replay_current')}
-                  title="Replay Current or Last Graphic"
-                >
-                  Replay
-                </button>
-                <button
-                  type="button"
-                  className="cp-dir-btn is-warn"
-                  disabled={!permissions.can_manage_overlay}
-                  onClick={() => sendDirectorAction('stop_current')}
-                  title="Stop Current Graphic"
-                >
-                  Stop
-                </button>
-                <button
-                  type="button"
-                  className="cp-dir-btn is-warn"
-                  disabled={!permissions.can_manage_overlay}
-                  onClick={() => sendDirectorAction('cancel_pending')}
-                  title="Cancel Pending Queued Graphics"
-                >
-                  Cancel Q
-                </button>
-              </div>
-              <button
-                type="button"
-                className="cp-dir-return-btn"
-                disabled={!permissions.can_manage_overlay}
-                onClick={() => sendDirectorAction('return_gameplay')}
-              >
-                RETURN TO MAIN GAMEPLAY SCENE
-              </button>
             </div>
           </div>
         </aside>
