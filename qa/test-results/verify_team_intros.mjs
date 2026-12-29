@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,6 +27,9 @@ const LOGO_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAABmJLR0QA/wD/AP+gvaeTAAAAPUlEQVR4nO3OMQ0AAAgDIJfc9x9iB4sGQH0XkgQAAADQZgAAAABAkwAAAACaBAAAAJoEAAAA0CQAAAB4wQO5xQAA0e2eNwAAAABJRU5ErkJggg==',
   'base64'
 );
+
+const TEST_ADMIN_PASS = `Qa-${crypto.randomBytes(12).toString('hex')}!`;
+const TEST_JWT_SECRET = crypto.randomBytes(32).toString('hex');
 
 const dbConfig = {
   host: process.env.DB_HOST || 'localhost',
@@ -147,8 +151,8 @@ try {
       ALLOWED_ORIGINS: BASE_URL,
       CLIENT_ORIGINS: BASE_URL,
       ADMIN_EMAIL: 'ti.admin@castpulse.test',
-      ADMIN_PASSWORD: 'TiAdminPass@2026',
-      JWT_SECRET: 'team-intro-qa-secret-1234567890abcdef',
+      ADMIN_PASSWORD: TEST_ADMIN_PASS,
+      JWT_SECRET: TEST_JWT_SECRET,
       JWT_ISSUER: 'castpulse-api',
       JWT_AUDIENCE: 'castpulse-client',
     },
@@ -160,7 +164,7 @@ try {
   const loginRes = await fetch(`${BASE_URL}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: 'ti.admin@castpulse.test', password: 'TiAdminPass@2026' }),
+    body: JSON.stringify({ email: 'ti.admin@castpulse.test', password: TEST_ADMIN_PASS }),
   });
   assert.equal(loginRes.status, 200);
   const { token, user } = await loginRes.json();

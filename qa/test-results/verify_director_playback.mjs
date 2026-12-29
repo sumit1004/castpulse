@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,6 +21,9 @@ const TEST_DB = 'castpulse_director_qa';
 if (!/_test$|_qa(_|$)/i.test(TEST_DB)) throw new Error('Refusing non-test DB');
 const BASE_URL = `http://127.0.0.1:${TEST_PORT}`;
 const PERSISTENT_UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cp-dir-uploads-'));
+
+const TEST_ADMIN_PASS = `Qa-${crypto.randomBytes(12).toString('hex')}!`;
+const TEST_JWT_SECRET = crypto.randomBytes(32).toString('hex');
 
 const dbConfig = {
   host: process.env.DB_HOST || 'localhost',
@@ -136,8 +140,8 @@ try {
       ALLOWED_ORIGINS: BASE_URL,
       CLIENT_ORIGINS: BASE_URL,
       ADMIN_EMAIL: 'dir.admin@castpulse.test',
-      ADMIN_PASSWORD: 'DirAdminPass@2026',
-      JWT_SECRET: 'director-qa-secret-1234567890abcdef',
+      ADMIN_PASSWORD: TEST_ADMIN_PASS,
+      JWT_SECRET: TEST_JWT_SECRET,
       JWT_ISSUER: 'castpulse-api',
       JWT_AUDIENCE: 'castpulse-client',
     },
@@ -149,7 +153,7 @@ try {
   const loginRes = await fetch(`${BASE_URL}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: 'dir.admin@castpulse.test', password: 'DirAdminPass@2026' }),
+    body: JSON.stringify({ email: 'dir.admin@castpulse.test', password: TEST_ADMIN_PASS }),
   });
   const loginData = await loginRes.json();
   assert.equal(loginRes.status, 200);

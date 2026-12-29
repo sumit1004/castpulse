@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,6 +32,9 @@ const LOGO_PNG = Buffer.from(
   'base64'
 );
 const PHOTO_PNG = LOGO_PNG;
+
+const TEST_ADMIN_PASS = `Qa-${crypto.randomBytes(12).toString('hex')}!`;
+const TEST_JWT_SECRET = crypto.randomBytes(32).toString('hex');
 
 const dbConfig = {
   host: process.env.DB_HOST || 'localhost',
@@ -84,8 +88,8 @@ function spawnServer() {
       ALLOWED_ORIGINS: BASE_URL,
       CLIENT_ORIGINS: BASE_URL,
       ADMIN_EMAIL: 'sf.admin@castpulse.test',
-      ADMIN_PASSWORD: 'SfAdminPass@2026',
-      JWT_SECRET: 'scarfall-media-qa-secret-1234567890abcdef',
+      ADMIN_PASSWORD: TEST_ADMIN_PASS,
+      JWT_SECRET: TEST_JWT_SECRET,
       JWT_ISSUER: 'castpulse-api',
       JWT_AUDIENCE: 'castpulse-client',
       SMTP_HOST: '',
@@ -195,7 +199,7 @@ try {
 
   const loginRes = await apiJson('/api/auth/login', {
     method: 'POST',
-    body: { email: 'sf.admin@castpulse.test', password: 'SfAdminPass@2026' },
+    body: { email: 'sf.admin@castpulse.test', password: TEST_ADMIN_PASS },
   });
   assert.equal(loginRes.status, 200);
   const token = loginRes.data.token;
