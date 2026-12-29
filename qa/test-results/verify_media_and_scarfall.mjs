@@ -237,6 +237,21 @@ try {
   const imgBytes = await imgHttp.arrayBuffer();
   assert.ok(imgBytes.byteLength > 40, 'Valid binary PNG payload returned');
 
+  // 2b. Verify all 5 ScarFall map assets in dist/ and over HTTP (exact casing: Kirok.jpeg, snowpark.png, etc.)
+  for (const [mapPath, expectedMime] of [
+    ['/map/scarfall/mumbai.jpeg', 'image/jpeg'],
+    ['/map/scarfall/andaman.png', 'image/png'],
+    ['/map/scarfall/Kirok.jpeg', 'image/jpeg'],
+    ['/map/scarfall/goa.jpg', 'image/jpeg'],
+    ['/map/scarfall/snowpark.png', 'image/png'],
+  ]) {
+    const distFile = path.join(CLIENT_DIR, 'dist', mapPath.replace(/^\//, '').replace(/\//g, path.sep));
+    assert.equal(fs.existsSync(distFile), true, `Built map asset exists: ${distFile}`);
+    const mRes = await fetch(`${BASE_URL}${mapPath}`);
+    assert.equal(mRes.status, 200, `HTTP 200 for ${mapPath}`);
+    assert.equal(mRes.headers.get('content-type'), expectedMime, `Content-Type for ${mapPath}`);
+  }
+
   // 3. Authenticated Browser A: Verify ScarFall Control Panel & Setup Screenshot, THEN CLOSE Browser A!
   authBrowser = await launchChrome(1440, 900, 9491, false);
   await authBrowser.cdp.send('Page.navigate', { url: `${BASE_URL}/login` });
@@ -287,18 +302,21 @@ try {
   await sleep(600);
 
   sock.emit('director_action', { streamKey: sfT.stream_key, action: 'show_map_intro' });
-  let miCheck = { text: '', hasFallback: false, hasStage: false };
+  let miCheck = { text: '', hasFallback: false, hasStage: false, imgLoaded: 0 };
   for (let i = 0; i < 20; i++) {
     miCheck = await obsIncognito.cdp.eval(`({
       hasStage: Boolean(document.querySelector('.ov-map-intro-stage')),
       text: document.querySelector('.ov-map-intro-stage')?.textContent || '',
-      hasFallback: Boolean(document.querySelector('.ov-mi-map-fallback'))
+      hasFallback: Boolean(document.querySelector('.ov-mi-map-fallback')),
+      imgLoaded: Array.from(document.querySelectorAll('.ov-mi-map-img')).filter(i => i.complete && i.naturalWidth > 0).length
     })`);
-    if (miCheck.text.includes('ANDAMAN')) break;
+    if (miCheck.text.includes('ANDAMAN') && miCheck.imgLoaded === 1) break;
     await sleep(200);
   }
   assert.ok(miCheck.text.includes('ANDAMAN'), 'ScarFall map Andaman displayed');
-  assert.equal(miCheck.hasFallback, true, 'Clean map-name-only fallback shown when ScarFall map artwork not supplied');
+  assert.equal(miCheck.imgLoaded, 1, 'Supplied ScarFall map image loaded in Incognito OBS');
+  assert.equal(miCheck.hasFallback, false, 'Actual supplied map image rendered instead of text fallback');
+  await obsIncognito.cdp.screenshot('qa_scarfall_map_intro.png');
 
   sock.emit('director_action', { streamKey: sfT.stream_key, action: 'show_victory' });
   let vicCheck = { text: '', photoLoaded: 0 };

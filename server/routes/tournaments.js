@@ -886,7 +886,7 @@ router.post('/:id/next-match', authenticateToken, async (req, res) => {
     const curMatch = Number(tournament.current_match_number) || 1;
     const nextMatchNum = Math.max(1, parseInt(req.body?.next_match_number, 10) || curMatch + 1);
     const rawNextMap = String(
-      req.body?.map_name || tournament.current_map_name || (tournament.game_name === 'Free Fire' ? 'Bermuda' : 'Erangel')
+      req.body?.map_name || tournament.current_map_name || getMapsForGame(tournament.game_name)[0]?.name || 'Erangel'
     )
       .trim()
       .slice(0, 80);
@@ -1625,7 +1625,7 @@ router.get('/:id/prediction/status', authenticateToken, async (req, res) => {
     const tournament = await queryOne('SELECT * FROM tournaments WHERE id = ? AND user_id = ?', [id, ownerId]);
     if (!tournament) return res.status(404).json({ error: 'Tournament not found' });
 
-    const gameName = tournament.game_name === 'Free Fire' ? 'Free Fire' : 'BGMI';
+    const gameName = normalizeGameName(tournament.game_name) || 'BGMI';
     const activeModel = await queryOne('SELECT * FROM prediction_models WHERE game_name = ?', [gameName]);
     const snapStats = await queryOne(
       `SELECT COUNT(*) AS totalSnapshots,

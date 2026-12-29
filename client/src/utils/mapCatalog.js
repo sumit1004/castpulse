@@ -25,17 +25,18 @@ export const GAME_MAP_CATALOG = {
     { id: 'solara', name: 'Solara', game: 'Free Fire', imageUrl: '/map/free%20fire/solara.jpg', hasAsset: true, aliases: [] },
   ],
   ScarFall: [
-    { id: 'mumbai', name: 'Mumbai', game: 'ScarFall', imageUrl: null, hasAsset: false, aliases: ['mumbai map'] },
-    { id: 'andaman', name: 'Andaman', game: 'ScarFall', imageUrl: null, hasAsset: false, aliases: ['andaman map'] },
-    { id: 'goa', name: 'Goa', game: 'ScarFall', imageUrl: null, hasAsset: false, aliases: ['goa map'] },
-    { id: 'kirok', name: 'Kirok', game: 'ScarFall', imageUrl: null, hasAsset: false, aliases: ['kirok map'] },
-    { id: 'snow-park', name: 'Snow Park', game: 'ScarFall', imageUrl: null, hasAsset: false, aliases: ['snowpark'] },
+    { id: 'mumbai', name: 'Mumbai', game: 'ScarFall', mode: 'BR', isTdm: false, imageUrl: '/map/scarfall/mumbai.jpeg', hasAsset: true, aliases: ['mumbai map'] },
+    { id: 'andaman', name: 'Andaman', game: 'ScarFall', mode: 'BR', isTdm: false, imageUrl: '/map/scarfall/andaman.png', hasAsset: true, aliases: ['andaman & nicobar', 'andaman nicobar', 'andaman map'] },
+    { id: 'kirok', name: 'Kirok', game: 'ScarFall', mode: 'BR', isTdm: false, imageUrl: '/map/scarfall/Kirok.jpeg', hasAsset: true, aliases: ['kirok map'] },
+    { id: 'goa', name: 'Goa', game: 'ScarFall', mode: '8v8 TDM', isTdm: true, imageUrl: '/map/scarfall/goa.jpg', hasAsset: true, aliases: ['goa map'] },
+    { id: 'snow-park', name: 'Snow Park', game: 'ScarFall', mode: '4v4 TDM', isTdm: true, imageUrl: '/map/scarfall/snowpark.png', hasAsset: true, aliases: ['snowpark', 'snow park map'] },
   ],
 };
 
-export function getMapsForGame(gameName) {
+export function getMapsForGame(gameName, { includeTdm = false } = {}) {
   const normalized = normalizeCatalogGame(gameName);
-  return GAME_MAP_CATALOG[normalized] || GAME_MAP_CATALOG.BGMI;
+  const list = GAME_MAP_CATALOG[normalized] || GAME_MAP_CATALOG.BGMI;
+  return includeTdm ? list : list.filter((m) => !m.isTdm);
 }
 
 export function getAllCatalogMaps() {
@@ -44,7 +45,7 @@ export function getAllCatalogMaps() {
 
 export function resolveMapEntry(gameName, rawMapName) {
   const normalizedGame = normalizeCatalogGame(gameName);
-  const catalog = getMapsForGame(normalizedGame);
+  const catalog = getMapsForGame(normalizedGame, { includeTdm: true });
   const cleanRaw = String(rawMapName || '').trim();
   if (!cleanRaw) {
     return catalog[0];

@@ -9,7 +9,8 @@ import OverlayRenderer, {
   isElementOutOfBounds,
   computeLeaderboardBoundsInfo,
 } from '../components/OverlayRenderer';
-import { getAllCatalogMaps, resolveMapEntry } from '../utils/mapCatalog';
+import { getAllCatalogMaps, getMapsForGame, resolveMapEntry } from '../utils/mapCatalog';
+import { normalizeGameName } from '../utils/gameConfig';
 import {
   PRO_BROADCAST_THEMES,
   resolveBroadcastTheme,
@@ -549,7 +550,7 @@ const TemplateBuilder = () => {
       matchPlacementPoints: placeArr[0],
       matchTotalPoints: top3Teams[0].matchTotalPoints,
       matchNumber: 1,
-      gameName: formData.game_preset === 'Free Fire' ? 'Free Fire' : 'BGMI',
+      gameName: normalizeGameName(formData.game_preset) || 'BGMI',
       top3Teams,
       durationMs: Math.max(5500, Number(formData.layout_geometry.winnerStats?.durationMs) || 6000),
     };
@@ -1508,7 +1509,7 @@ const TemplateBuilder = () => {
                       tournament_name: formData.template_name || 'CHAMPIONSHIP SERIES',
                       game_name: formData.game_preset === 'Universal' ? 'Free Fire' : formData.game_preset,
                       current_match_number: 1,
-                      current_map_name: formData.game_preset === 'BGMI' ? 'Erangel' : 'Bermuda',
+                      current_map_name: getMapsForGame(formData.game_preset === 'Universal' ? 'Free Fire' : formData.game_preset)[0]?.name || 'Erangel',
                       stage_label: 'GRAND FINALS',
                       total_teams: previewTeams.length,
                       kill_point_value: 1,
@@ -3031,7 +3032,7 @@ const TemplateBuilder = () => {
                       >
                         {getAllCatalogMaps().map((m) => (
                           <option key={m.id} value={m.id}>
-                            [{m.game}] {m.name} {m.hasAsset ? '' : '(Text Fallback)'}
+                            [{m.game}] {m.name}{m.isTdm ? ` (${m.mode})` : ''} {m.hasAsset ? '' : '(Text Fallback)'}
                           </option>
                         ))}
                       </select>

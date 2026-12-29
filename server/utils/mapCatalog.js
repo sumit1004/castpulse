@@ -44,11 +44,11 @@ const RAW_MAP_CATALOG = {
     { id: 'solara', name: 'Solara', aliases: [], file: 'map/free fire/solara.jpg', url: '/map/free%20fire/solara.jpg' },
   ],
   ScarFall: [
-    { id: 'mumbai', name: 'Mumbai', aliases: ['mumbai map'], file: 'map/scarfall/mumbai.webp', url: '/map/scarfall/mumbai.webp' },
-    { id: 'andaman', name: 'Andaman', aliases: ['andaman map'], file: 'map/scarfall/andaman.webp', url: '/map/scarfall/andaman.webp' },
-    { id: 'goa', name: 'Goa', aliases: ['goa map'], file: 'map/scarfall/goa.webp', url: '/map/scarfall/goa.webp' },
-    { id: 'kirok', name: 'Kirok', aliases: ['kirok map'], file: 'map/scarfall/kirok.webp', url: '/map/scarfall/kirok.webp' },
-    { id: 'snow-park', name: 'Snow Park', aliases: ['snowpark'], file: 'map/scarfall/snow-park.webp', url: '/map/scarfall/snow-park.webp' },
+    { id: 'mumbai', name: 'Mumbai', mode: 'BR', isTdm: false, aliases: ['mumbai map'], file: 'map/scarfall/mumbai.jpeg', url: '/map/scarfall/mumbai.jpeg' },
+    { id: 'andaman', name: 'Andaman', mode: 'BR', isTdm: false, aliases: ['andaman & nicobar', 'andaman nicobar', 'andaman map'], file: 'map/scarfall/andaman.png', url: '/map/scarfall/andaman.png' },
+    { id: 'kirok', name: 'Kirok', mode: 'BR', isTdm: false, aliases: ['kirok map'], file: 'map/scarfall/Kirok.jpeg', url: '/map/scarfall/Kirok.jpeg' },
+    { id: 'goa', name: 'Goa', mode: '8v8 TDM', isTdm: true, aliases: ['goa map'], file: 'map/scarfall/goa.jpg', url: '/map/scarfall/goa.jpg' },
+    { id: 'snow-park', name: 'Snow Park', mode: '4v4 TDM', isTdm: true, aliases: ['snowpark', 'snow park map'], file: 'map/scarfall/snowpark.png', url: '/map/scarfall/snowpark.png' },
   ],
 };
 
@@ -61,6 +61,8 @@ function hydrateCatalog() {
         id: entry.id,
         name: entry.name,
         game,
+        mode: entry.mode || 'BR',
+        isTdm: Boolean(entry.isTdm),
         aliases: entry.aliases,
         imageUrl: diskExists ? entry.url : null,
         hasAsset: diskExists,
@@ -72,14 +74,15 @@ function hydrateCatalog() {
 
 export const GAME_MAP_CATALOG = hydrateCatalog();
 
-export function getMapsForGame(gameName) {
+export function getMapsForGame(gameName, { includeTdm = false } = {}) {
   const normalized = normalizeCatalogGame(gameName);
-  return GAME_MAP_CATALOG[normalized] || GAME_MAP_CATALOG.BGMI;
+  const list = GAME_MAP_CATALOG[normalized] || GAME_MAP_CATALOG.BGMI;
+  return includeTdm ? list : list.filter((m) => !m.isTdm);
 }
 
 export function resolveMapEntry(gameName, rawMapName) {
   const normalizedGame = normalizeCatalogGame(gameName);
-  const catalog = getMapsForGame(normalizedGame);
+  const catalog = getMapsForGame(normalizedGame, { includeTdm: true });
   const cleanRaw = String(rawMapName || '').trim();
   if (!cleanRaw) {
     return catalog[0];

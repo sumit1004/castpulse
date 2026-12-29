@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { getMediaUrl, resolveAssetUrl } from '../utils/mediaUrl';
 import { resolveTeamTag } from '../utils/teamTag';
-import { resolveMapEntry } from '../utils/mapCatalog';
+import { getMapsForGame, resolveMapEntry } from '../utils/mapCatalog';
 import { getGameConfig } from '../utils/gameConfig';
 import {
   resolveBroadcastTheme,
@@ -284,7 +284,7 @@ function resolveMapNameLabel(tournament) {
   if (tournament?.current_map_name && String(tournament.current_map_name).trim()) {
     return resolveMapEntry(tournament?.game_name, tournament.current_map_name).name.toUpperCase();
   }
-  return tournament?.game_name === 'Free Fire' ? 'BERMUDA' : 'ERANGEL';
+  return getMapsForGame(tournament?.game_name)[0]?.name.toUpperCase() || 'ERANGEL';
 }
 
 export function computeLeaderboardBoundsInfo(lbGeom, teamCount = 16, hasExternalCrown = false) {

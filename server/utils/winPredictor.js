@@ -207,7 +207,7 @@ export function scoreFeatureVectorsSoftmax(featureRows, weights = ESTIMATED_FEAT
 async function fetchHistoricalTeamStats(tournament, teams, db) {
   const runQuery = db ? db.query : defaultQuery;
   const currentMatchNum = Number(tournament?.current_match_number) || 1;
-  const gameName = tournament?.game_name === 'Free Fire' ? 'Free Fire' : 'BGMI';
+  const gameName = tournament?.game_name === 'Free Fire' ? 'Free Fire' : tournament?.game_name === 'ScarFall' ? 'ScarFall' : 'BGMI';
   const totalLobby = Math.max(2, Number(tournament?.total_teams) || teams.length || 16);
 
   const priorsByTeamId = new Map();
@@ -300,7 +300,7 @@ async function getActiveTrainedModel(gameName, db) {
   try {
     const row = await runQueryOne(
       'SELECT * FROM prediction_models WHERE game_name = ? AND is_active = TRUE LIMIT 1',
-      [gameName === 'Free Fire' ? 'Free Fire' : 'BGMI']
+      [gameName === 'Free Fire' ? 'Free Fire' : gameName === 'ScarFall' ? 'ScarFall' : 'BGMI']
     );
     if (!row) return null;
     const weights = JSON.parse(row.weights_json || '{}');
@@ -327,7 +327,7 @@ export async function computeWinPrediction(tournament, teams, options = {}) {
   const currentMatchNum = Number(tournament?.current_match_number) || 1;
   const matchStateVersion =
     options.matchStateVersion ?? getMatchStateVersion(tournament?.id, currentMatchNum);
-  const gameName = tournament?.game_name === 'Free Fire' ? 'Free Fire' : 'BGMI';
+  const gameName = tournament?.game_name === 'Free Fire' ? 'Free Fire' : tournament?.game_name === 'ScarFall' ? 'ScarFall' : 'BGMI';
   const predictionEnabled =
     tournament?.prediction_enabled === undefined || tournament?.prediction_enabled === null
       ? true
@@ -541,7 +541,7 @@ export async function recordPredictionSnapshot(tournament, prediction, db = null
       [
         tournament.id,
         Number(tournament.current_match_number) || 1,
-        tournament.game_name === 'Free Fire' ? 'Free Fire' : 'BGMI',
+        tournament.game_name === 'Free Fire' ? 'Free Fire' : tournament.game_name === 'ScarFall' ? 'ScarFall' : 'BGMI',
         Number(prediction.matchStateVersion) || 1,
         prediction.remainingCount,
         JSON.stringify(compactFeatures),
@@ -702,7 +702,7 @@ export function fitGroupedSoftmaxModel(trainSnapshots, valSnapshots = []) {
 }
 
 export async function trainAndEvaluatePredictionModel(gameName, options = {}) {
-  const cleanGame = gameName === 'Free Fire' ? 'Free Fire' : 'BGMI';
+  const cleanGame = gameName === 'Free Fire' ? 'Free Fire' : gameName === 'ScarFall' ? 'ScarFall' : 'BGMI';
   const minSnapshots = Number(options.minSnapshots) || 40;
   const minMatches = Number(options.minMatches) || 15;
   const db = options.db || null;

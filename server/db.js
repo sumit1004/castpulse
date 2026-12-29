@@ -739,6 +739,7 @@ export async function migrateScarFallGame(targetPool = pool) {
       `ALTER TABLE templates MODIFY COLUMN game_preset ENUM('BGMI', 'Free Fire', 'ScarFall', 'Universal') DEFAULT 'Universal'`,
       `ALTER TABLE template_preview_backgrounds MODIFY COLUMN game_category ENUM('Free Fire', 'BGMI', 'ScarFall', 'Other') NOT NULL DEFAULT 'Free Fire'`,
       `ALTER TABLE prediction_snapshots MODIFY COLUMN game_name ENUM('BGMI', 'Free Fire', 'ScarFall') NOT NULL`,
+      `ALTER TABLE prediction_models MODIFY COLUMN game_name ENUM('BGMI', 'Free Fire', 'ScarFall') NOT NULL`,
     ];
     for (const sql of alters) {
       await targetPool.query(sql).catch(() => {});

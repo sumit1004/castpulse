@@ -199,7 +199,7 @@ CREATE TABLE IF NOT EXISTS prediction_snapshots (
 -- Trained Prediction Models (Mode B per game when calibrated & validated)
 CREATE TABLE IF NOT EXISTS prediction_models (
     id INT AUTO_INCREMENT PRIMARY KEY,
-    game_name ENUM('BGMI', 'Free Fire') NOT NULL UNIQUE,
+    game_name ENUM('BGMI', 'Free Fire', 'ScarFall') NOT NULL UNIQUE,
     weights_json TEXT NOT NULL,
     temperature DECIMAL(6,4) DEFAULT 1.0000,
     sample_count INT NOT NULL DEFAULT 0,

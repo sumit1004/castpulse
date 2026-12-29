@@ -3,6 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { tournamentsApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { resolveAssetUrl } from '../components/OverlayRenderer';
+import { getGameConfig } from '../utils/gameConfig';
 import TournamentFormModal from '../components/TournamentFormModal';
 import CrownIcon from '../components/CrownIcon';
 import './TournamentHub.css';
@@ -74,7 +75,7 @@ const TournamentHub = () => {
     );
   }
 
-  const winLabel = tournament.game_name === 'Free Fire' ? 'BOOYAH' : 'WWCD';
+  const winLabel = getGameConfig(tournament.game_name).victoryShort;
   const championRushEnabled = Boolean(tournament.champion_rush_enabled);
   const activeMatch = matchesBreakdown.find((m) => m.match_number === selectedMatchNum) || matchesBreakdown[0];
 
