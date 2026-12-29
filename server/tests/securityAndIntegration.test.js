@@ -258,11 +258,11 @@ test('HTTP Security Headers, CORS & Health Check', async () => {
   assert.equal(dashHtml.status, 200);
   assert.equal(dashHtml.headers.get('x-robots-tag'), 'noindex, nofollow');
 
-  for (const pubRoute of ['/', '/terms', '/privacy', '/refund-policy', '/obs-guide']) {
+  for (const pubRoute of ['/', '/terms', '/privacy', '/refund-policy', '/guides/obs-setup']) {
     const pubRes = await apiJson(pubRoute);
     assert.equal(pubRes.status, 200, `Expected 200 for ${pubRoute}`);
     assert.equal(pubRes.headers.get('x-robots-tag'), null, `${pubRoute} should remain indexable`);
-    assert.match(pubRes.text, /<div id="root"><\/div>/i);
+    assert.match(pubRes.text, /<div id="root">/i);
   }
 
   // Non-existent API returns JSON 404

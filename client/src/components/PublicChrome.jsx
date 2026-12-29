@@ -15,9 +15,11 @@ export const PublicNavbar = () => {
         </Link>
 
         <div className="cp-navbar-links">
-          <a href="/#features" className="cp-nav-link">Features</a>
-          <a href="/#how-it-works" className="cp-nav-link">Workflow</a>
-          <Link to="/obs-guide" className="cp-nav-link">OBS Guide</Link>
+          <Link to="/free-fire-overlay" className="cp-nav-link">Free Fire</Link>
+          <Link to="/bgmi-overlay" className="cp-nav-link">BGMI</Link>
+          <Link to="/scarfall-overlay" className="cp-nav-link">ScarFall</Link>
+          <Link to="/tournament-management" className="cp-nav-link">Tournaments</Link>
+          <Link to="/guides/obs-setup" className="cp-nav-link">OBS Guide</Link>
         </div>
 
         <div className="cp-navbar-actions">
@@ -47,9 +49,13 @@ export const PublicNavbar = () => {
 
       {mobileMenuOpen && (
         <div id="cp-mobile-nav-drawer" className="cp-mobile-nav-drawer" role="region" aria-label="Mobile navigation">
-          <a href="/#features" className="cp-mobile-nav-link" onClick={closeMenu}>Features</a>
-          <a href="/#how-it-works" className="cp-mobile-nav-link" onClick={closeMenu}>Workflow</a>
-          <Link to="/obs-guide" className="cp-mobile-nav-link" onClick={closeMenu}>OBS Guide</Link>
+          <Link to="/free-fire-overlay" className="cp-mobile-nav-link" onClick={closeMenu}>Free Fire Overlay</Link>
+          <Link to="/bgmi-overlay" className="cp-mobile-nav-link" onClick={closeMenu}>BGMI Overlay</Link>
+          <Link to="/scarfall-overlay" className="cp-mobile-nav-link" onClick={closeMenu}>ScarFall Overlay</Link>
+          <Link to="/tournament-management" className="cp-mobile-nav-link" onClick={closeMenu}>Tournament Management</Link>
+          <Link to="/features/live-leaderboard" className="cp-mobile-nav-link" onClick={closeMenu}>Live Leaderboard</Link>
+          <Link to="/features/champion-rush" className="cp-mobile-nav-link" onClick={closeMenu}>Champion Rush</Link>
+          <Link to="/guides/obs-setup" className="cp-mobile-nav-link" onClick={closeMenu}>OBS Setup Guide</Link>
           <div className="cp-mobile-nav-ctas">
             <Link to="/login" className="cp-nav-btn cp-nav-btn-ghost" onClick={closeMenu}>
               Sign In
@@ -72,7 +78,7 @@ export const PublicFooter = () => (
           <BrandLogo size="md" showTagline={true} />
         </Link>
         <p className="cp-footer-tagline">
-          Real-time esports broadcast overlays, multi-operator scoring desks, and 1080p OBS streams engineered for BGMI &amp; Free Fire MAX tournaments.
+          Real-time esports broadcast overlays, multi-operator scoring desks, and 1080p OBS streams engineered for Free Fire, BGMI, and ScarFall tournaments.
         </p>
         <div className="cp-node-status">
           <span className="cp-node-dot" aria-hidden="true" />
@@ -82,21 +88,22 @@ export const PublicFooter = () => (
 
       <nav className="cp-footer-cols" aria-label="Footer navigation">
         <div className="cp-footer-col">
-          <h4 className="cp-footer-col-title">Platform</h4>
+          <h4 className="cp-footer-col-title">Games &amp; Overlays</h4>
           <ul>
-            <li><a href="/#features">Features</a></li>
-            <li><a href="/#how-it-works">How It Works</a></li>
-            <li><Link to="/request-access">Get Started</Link></li>
-            <li><Link to="/login">Operator Login</Link></li>
+            <li><Link to="/free-fire-overlay">Free Fire Overlay</Link></li>
+            <li><Link to="/bgmi-overlay">BGMI Overlay</Link></li>
+            <li><Link to="/scarfall-overlay">ScarFall Overlay</Link></li>
+            <li><Link to="/tournament-management">Tournament Management</Link></li>
           </ul>
         </div>
 
         <div className="cp-footer-col">
-          <h4 className="cp-footer-col-title">Resources</h4>
+          <h4 className="cp-footer-col-title">Features &amp; Guides</h4>
           <ul>
-            <li><Link to="/obs-guide">OBS Setup Guide</Link></li>
-            <li><a href="/#games">Supported Games (BGMI &amp; Free Fire MAX)</a></li>
-            <li><a href="/#features">Crew Permissions</a></li>
+            <li><Link to="/features/live-leaderboard">Live Leaderboard</Link></li>
+            <li><Link to="/features/champion-rush">Champion Rush</Link></li>
+            <li><Link to="/guides/obs-setup">OBS Setup Guide</Link></li>
+            <li><Link to="/request-access">Get Started</Link></li>
           </ul>
         </div>
 
@@ -114,9 +121,22 @@ export const PublicFooter = () => (
 
     <div className="cp-footer-bottom">
       <p className="cp-footer-copy">
-        © 2026 CASTPULSE. All rights reserved. • Built for Competitive Esports Broadcasting.
+        © 2026 CASTPULSE. All rights reserved. •{' '}
+        <span className="cp-footer-attribution">
+          Powered by{' '}
+          <a
+            href="https://tarqdigital.in/"
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            className="cp-tarq-link"
+          >
+            TARQ Digital
+          </a>
+        </span>
       </p>
       <div className="cp-footer-quick-links">
+        <Link to="/guides/obs-setup">OBS Guide</Link>
+        <span aria-hidden="true">·</span>
         <Link to="/terms">Terms</Link>
         <span aria-hidden="true">·</span>
         <Link to="/privacy">Privacy</Link>

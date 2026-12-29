@@ -179,6 +179,9 @@ app.use('/api/members', memberRoutes);
 // Optional Unified Production Client Serving (MilesWeb single-app Node.js deployment)
 const clientDistDir = path.resolve(__dirname, '..', 'client', 'dist');
 const clientIndexPath = path.join(clientDistDir, 'index.html');
+const KNOWN_NOINDEX_PREFIXES = /^\/(login|request-access|register|forgot-password|reset-password|standings|overlay|dashboard|control|admin)(\/|$)/i;
+const STATIC_ASSET_EXT_RE = /\.(png|jpe?g|webp|gif|svg|ico|css|js|mjs|map|json|xml|txt|woff2?|ttf|eot)$/i;
+
 if (process.env.SERVE_CLIENT !== 'false' && fs.existsSync(clientIndexPath)) {
   app.use(
     express.static(clientDistDir, {
@@ -188,12 +191,43 @@ if (process.env.SERVE_CLIENT !== 'false' && fs.existsSync(clientIndexPath)) {
     })
   );
 
-  // Exclude /api, /uploads, /socket.io from SPA fallback
+  app.get('/obs-guide', (req, res) => {
+    res.redirect(301, '/guides/obs-setup');
+  });
+
+  // Exclude /api, /uploads, /socket.io from frontend serving
   app.get(/^\/(?!api\/|uploads\/|socket\.io\/).*/, (req, res) => {
-    if (/^\/(dashboard|admin|control|overlay|reset-password)/.test(req.path)) {
-      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    const cleanPath = req.path === '/' ? '/' : req.path.replace(/\/+$/, '');
+
+    // Never serve HTML for missing static assets
+    if (STATIC_ASSET_EXT_RE.test(cleanPath)) {
+      return res.status(404).type('text/plain').send('Not found');
     }
-    res.sendFile(clientIndexPath);
+
+    // Serve pre-rendered HTML for indexable SEO routes
+    if (cleanPath === '/') {
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      return res.sendFile(clientIndexPath);
+    }
+
+    const prerenderedPath = path.join(clientDistDir, cleanPath.replace(/^\/+/, ''), 'index.html');
+    if (fs.existsSync(prerenderedPath)) {
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      return res.sendFile(prerenderedPath);
+    }
+
+    // Known app/private/utility routes get HTTP 200 + strict noindex
+    if (KNOWN_NOINDEX_PREFIXES.test(cleanPath)) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      return res.sendFile(clientIndexPath);
+    }
+
+    // Unknown routes return proper HTTP 404 + noindex
+    res.status(404);
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+    return res.sendFile(clientIndexPath);
   });
 }
 

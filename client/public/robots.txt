@@ -8,7 +8,13 @@ Disallow: /control
 Disallow: /control/
 Disallow: /overlay
 Disallow: /overlay/
+Disallow: /standings
+Disallow: /standings/
+Disallow: /login
+Disallow: /request-access
+Disallow: /register
+Disallow: /forgot-password
 Disallow: /reset-password
 Disallow: /api/
 
-Sitemap: /sitemap.xml
+Sitemap: https://castpulse.online/sitemap.xml

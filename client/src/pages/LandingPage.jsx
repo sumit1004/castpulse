@@ -198,6 +198,7 @@ const LandingPage = () => {
     <div className="landing-page">
       <PublicNavbar />
 
+      <main>
       {/* 1. Split-Screen Hero & Broadcast Command Center Demo */}
       <section ref={heroRef} className="cp-hero" aria-labelledby="hero-heading">
         <div className="cp-hero-container">
@@ -206,17 +207,16 @@ const LandingPage = () => {
             <div className="cp-hero-pills" id="games">
               <span className="cp-pill cp-pill-gold">BGMI</span>
               <span className="cp-pill cp-pill-crimson">FREE FIRE MAX</span>
+              <span className="cp-pill cp-pill-neutral">SCARFALL 2.0</span>
               <span className="cp-pill cp-pill-neutral">1080P 60FPS OBS</span>
             </div>
 
             <h1 id="hero-heading" className="cp-hero-title">
-              COMMAND THE MATCH.
-              <br />
-              CONTROL THE BROADCAST.
+              Esports Tournament Management &amp; Live Broadcast Overlays
             </h1>
 
             <p className="cp-hero-sub">
-              The all-in-one esports broadcast platform for live scoring, real-time overlays, tournament standings, and professional production control.
+              Manage Free Fire, BGMI, and ScarFall tournaments with real-time leaderboards, transparent OBS overlays, Champion Rush tracking, and multi-operator production control.
             </p>
 
             <div className="cp-hero-ctas">
@@ -600,8 +600,19 @@ const LandingPage = () => {
               </Link>
             </div>
           </div>
+
+          <nav className="cp-seo-hub-links" aria-label="Explore CastPulse Overlay Solutions">
+            <Link to="/free-fire-overlay">Free Fire Overlay</Link>
+            <Link to="/bgmi-overlay">BGMI Overlay</Link>
+            <Link to="/scarfall-overlay">ScarFall Overlay</Link>
+            <Link to="/tournament-management">Tournament Management</Link>
+            <Link to="/features/live-leaderboard">Live Leaderboard</Link>
+            <Link to="/features/champion-rush">Champion Rush</Link>
+            <Link to="/guides/obs-setup">OBS Setup Guide</Link>
+          </nav>
         </div>
       </section>
+      </main>
 
       <PublicFooter />
     </div>
