@@ -31,6 +31,7 @@ import {
   trainAndEvaluatePredictionModel,
 } from '../utils/winPredictor.js';
 import { GAME_MAP_CATALOG, resolveMapEntry } from '../utils/mapCatalog.js';
+import { normalizeGameName, getGameConfig } from '../utils/gameConfig.js';
 
 const router = express.Router();
 
@@ -51,16 +52,10 @@ async function fetchTournamentWithLayout(id, userId = null) {
   return queryOne(sql, userId ? [id, userId] : [id]);
 }
 
-// Shared validated map catalog endpoint (contains supplied BGMI & Free Fire maps + availability flags)
+// Shared validated map catalog endpoint (contains supplied BGMI, Free Fire & ScarFall maps)
 router.get('/maps/catalog', (req, res) => {
   res.json({ catalog: GAME_MAP_CATALOG });
 });
-
-function normalizeGameName(raw) {
-  if (raw === 'Free Fire MAX' || raw === 'Free Fire') return 'Free Fire';
-  if (raw === 'BGMI') return 'BGMI';
-  return null;
-}
 
 function parseKillPointValue(raw, fallback = 1) {
   if (raw === undefined || raw === null || raw === '') return fallback;
@@ -344,7 +339,7 @@ router.post(
       const startMatchNum = Math.max(1, parseInt(current_match_number, 10) || 1);
       const resolvedMap = resolveMapEntry(
         normalizedGame,
-        String(current_map_name || (normalizedGame === 'Free Fire' ? 'Bermuda' : 'Erangel')).trim().slice(0, 80)
+        String(current_map_name || '').trim().slice(0, 80)
       );
       const mapName = resolvedMap.name;
       const initialMatchLabel = String(match_label || `GAME ${startMatchNum}`).trim().slice(0, 80);

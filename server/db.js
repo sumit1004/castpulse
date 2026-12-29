@@ -116,6 +116,9 @@ async function initializeSchema() {
   // Ensure CastPulse Cinematic Match Presentation columns exist safely
   await migrateV31MatchPresentation(pool);
 
+  // Ensure ScarFall game support ENUMs exist safely without altering existing rows
+  await migrateScarFallGame(pool);
+
   // Auto-seed Super Admin if not already present
   await seedSuperAdmin(pool);
 
@@ -725,6 +728,23 @@ async function seedSuperAdmin(pool) {
     if (process.env.NODE_ENV === 'production' && err.message.includes('FATAL SECURITY ERROR')) {
       throw err;
     }
+  }
+}
+
+export async function migrateScarFallGame(targetPool = pool) {
+  if (!targetPool) return;
+  try {
+    const alters = [
+      `ALTER TABLE tournaments MODIFY COLUMN game_name ENUM('BGMI', 'Free Fire', 'ScarFall') NOT NULL`,
+      `ALTER TABLE templates MODIFY COLUMN game_preset ENUM('BGMI', 'Free Fire', 'ScarFall', 'Universal') DEFAULT 'Universal'`,
+      `ALTER TABLE template_preview_backgrounds MODIFY COLUMN game_category ENUM('Free Fire', 'BGMI', 'ScarFall', 'Other') NOT NULL DEFAULT 'Free Fire'`,
+      `ALTER TABLE prediction_snapshots MODIFY COLUMN game_name ENUM('BGMI', 'Free Fire', 'ScarFall') NOT NULL`,
+    ];
+    for (const sql of alters) {
+      await targetPool.query(sql).catch(() => {});
+    }
+  } catch (err) {
+    console.warn('ScarFall migration notice:', err.message);
   }
 }
 

@@ -323,7 +323,7 @@ const LandingPage = () => {
                     <div className="cp-stage-fullscreen is-map">
                       <span className="cp-fs-kicker">GAME 01 • BGMI</span>
                       <div className="cp-fs-map-frame">
-                        <img src="/maps/bgmi/Erangel.jpg" alt="Erangel Tactical Map" className="cp-fs-map-img" />
+                        <img src="/map/bgmi/erangel.webp" alt="Erangel Tactical Map" className="cp-fs-map-img" />
                       </div>
                       <span className="cp-fs-title">ERANGEL</span>
                     </div>

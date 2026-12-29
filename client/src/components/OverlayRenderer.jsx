@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { getMediaUrl, resolveAssetUrl } from '../utils/mediaUrl';
 import { resolveTeamTag } from '../utils/teamTag';
 import { resolveMapEntry } from '../utils/mapCatalog';
+import { getGameConfig } from '../utils/gameConfig';
 import {
   resolveBroadcastTheme,
   buildThemeCssVars,
@@ -1732,6 +1733,11 @@ const OverlayRenderer = ({
                 </div>
               ) : (activeVictoryBanner.gameName || tournament?.game_name) === 'Free Fire' ? (
                 <div className="ov-champ-victory-text ov-champ-vt-ff">BOOYAH!</div>
+              ) : (activeVictoryBanner.gameName || tournament?.game_name) === 'ScarFall' ? (
+                <div className="ov-champ-victory-text ov-champ-vt-bgmi">
+                  <span>SCARFALL</span>
+                  <span>VICTORY</span>
+                </div>
               ) : (
                 <div className="ov-champ-victory-text ov-champ-vt-bgmi">
                   <span>WINNER WINNER</span>
@@ -1757,9 +1763,7 @@ const OverlayRenderer = ({
               ) : (
                 <>
                   <div className="ov-champ-v2-heading">
-                    {(activeVictoryBanner.gameName || tournament?.game_name) === 'Free Fire'
-                      ? 'BOOYAH!'
-                      : 'WINNER WINNER CHICKEN DINNER'}
+                    {getGameConfig(activeVictoryBanner.gameName || tournament?.game_name).victoryTitle}
                   </div>
                   <div className="ov-champ-ribbon">
                     <span>
@@ -1986,7 +1990,7 @@ const OverlayRenderer = ({
 
           const gameIsFF = (activeWinnerStatsData.gameName || tournament?.game_name) === 'Free Fire';
           const matchNum = Number(activeWinnerStatsData.matchNumber || tournament?.current_match_number) || 1;
-          const winTag = gameIsFF ? 'BOOYAH' : 'CHICKEN DINNER';
+          const winTag = getGameConfig(activeWinnerStatsData.gameName || tournament?.game_name).victoryShort;
           const killPointValue = Number.isFinite(Number(tournament?.kill_point_value))
             ? Number(tournament.kill_point_value)
             : 1;

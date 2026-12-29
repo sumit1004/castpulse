@@ -1036,7 +1036,7 @@ const TemplateBuilder = () => {
               const preset = e.target.value;
               setFormData((p) => ({ ...p, game_preset: preset }));
               if (preset === 'Free Fire') setLbPreviewMode('ff12');
-              else if (preset === 'BGMI') setLbPreviewMode('bgmi16');
+              else if (preset === 'BGMI' || preset === 'ScarFall') setLbPreviewMode('bgmi16');
             }}
             className="studio-preset-select"
             aria-label="Game Preset"
@@ -1044,6 +1044,7 @@ const TemplateBuilder = () => {
             <option value="Universal">Universal</option>
             <option value="BGMI">BGMI</option>
             <option value="Free Fire">Free Fire</option>
+            <option value="ScarFall">ScarFall</option>
           </select>
 
           <select
@@ -1277,7 +1278,7 @@ const TemplateBuilder = () => {
             {bgLibraryOpen && (
               <div className="bg-library-box">
                 <div className="bg-cat-tabs">
-                  {['Free Fire', 'BGMI', 'Other', 'All'].map((cat) => (
+                  {['Free Fire', 'BGMI', 'ScarFall', 'Other', 'All'].map((cat) => (
                     <button
                       key={cat}
                       type="button"

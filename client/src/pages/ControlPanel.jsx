@@ -2221,7 +2221,7 @@ const ControlPanel = () => {
                   onClick={() => sendDirectorAction('show_victory')}
                   title="Show BOOYAH / Chicken Dinner"
                 >
-                  {tournament.game_name === 'Free Fire' ? 'BOOYAH!' : 'WWCD'}
+                  {tournament.game_name === 'Free Fire' ? 'BOOYAH!' : tournament.game_name === 'ScarFall' ? 'VICTORY' : 'WWCD'}
                 </button>
                 <button
                   type="button"

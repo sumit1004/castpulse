@@ -8,7 +8,17 @@ import { logger } from '../utils/logger.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const UPLOADS_ROOT = path.resolve(__dirname, '..', 'uploads');
+const DEFAULT_UPLOADS_ROOT = path.resolve(__dirname, '..', 'uploads');
+
+export function getUploadsRoot() {
+  const configured = (process.env.UPLOAD_DIR || '').trim();
+  if (!configured) return DEFAULT_UPLOADS_ROOT;
+  return path.isAbsolute(configured)
+    ? path.resolve(configured)
+    : path.resolve(__dirname, '..', configured);
+}
+
+const UPLOADS_ROOT = getUploadsRoot();
 const ALLOWED_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 const ALLOWED_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const MAX_UPLOAD_BYTES = parseInt(process.env.MAX_FILE_SIZE || '', 10) || 3 * 1024 * 1024; // 3MB default
@@ -289,9 +299,10 @@ export function safeDeleteUpload(relUrl) {
   if (!relUrl || typeof relUrl !== 'string') return false;
   if (!relUrl.startsWith('/uploads/')) return false;
 
+  const uploadsRoot = getUploadsRoot();
   const relativeSub = relUrl.replace(/^\/uploads\//, '').replace(/\//g, path.sep);
-  const resolved = path.resolve(UPLOADS_ROOT, relativeSub);
-  if (!resolved.startsWith(UPLOADS_ROOT + path.sep)) {
+  const resolved = path.resolve(uploadsRoot, relativeSub);
+  if (!resolved.startsWith(uploadsRoot + path.sep)) {
     return false;
   }
   if (path.basename(resolved).startsWith('.')) {

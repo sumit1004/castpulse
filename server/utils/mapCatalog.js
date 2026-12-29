@@ -17,12 +17,10 @@ function verifyPublicAsset(relativeFilePath) {
   }
 }
 
+import { normalizeGameName } from './gameConfig.js';
+
 export function normalizeCatalogGame(gameName) {
-  const s = String(gameName || '').trim().toLowerCase();
-  if (s === 'free fire' || s === 'free fire max' || s === 'freefire' || s === 'ff') {
-    return 'Free Fire';
-  }
-  return 'BGMI';
+  return normalizeGameName(gameName) || 'BGMI';
 }
 
 const RAW_MAP_CATALOG = {
@@ -44,6 +42,13 @@ const RAW_MAP_CATALOG = {
     { id: 'alpine', name: 'Alpine', aliases: [], file: 'map/free fire/alpine.jpeg', url: '/map/free%20fire/alpine.jpeg' },
     { id: 'nexterra', name: 'Nexterra', aliases: ['nextera', 'next terra'], file: 'map/free fire/nexterra.jpeg', url: '/map/free%20fire/nexterra.jpeg' },
     { id: 'solara', name: 'Solara', aliases: [], file: 'map/free fire/solara.jpg', url: '/map/free%20fire/solara.jpg' },
+  ],
+  ScarFall: [
+    { id: 'mumbai', name: 'Mumbai', aliases: ['mumbai map'], file: 'map/scarfall/mumbai.webp', url: '/map/scarfall/mumbai.webp' },
+    { id: 'andaman', name: 'Andaman', aliases: ['andaman map'], file: 'map/scarfall/andaman.webp', url: '/map/scarfall/andaman.webp' },
+    { id: 'goa', name: 'Goa', aliases: ['goa map'], file: 'map/scarfall/goa.webp', url: '/map/scarfall/goa.webp' },
+    { id: 'kirok', name: 'Kirok', aliases: ['kirok map'], file: 'map/scarfall/kirok.webp', url: '/map/scarfall/kirok.webp' },
+    { id: 'snow-park', name: 'Snow Park', aliases: ['snowpark'], file: 'map/scarfall/snow-park.webp', url: '/map/scarfall/snow-park.webp' },
   ],
 };
 

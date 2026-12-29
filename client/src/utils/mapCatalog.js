@@ -1,9 +1,7 @@
+import { normalizeGameName } from './gameConfig';
+
 export function normalizeCatalogGame(gameName) {
-  const s = String(gameName || '').trim().toLowerCase();
-  if (s === 'free fire' || s === 'free fire max' || s === 'freefire' || s === 'ff') {
-    return 'Free Fire';
-  }
-  return 'BGMI';
+  return normalizeGameName(gameName) || 'BGMI';
 }
 
 export const GAME_MAP_CATALOG = {
@@ -26,6 +24,13 @@ export const GAME_MAP_CATALOG = {
     { id: 'nexterra', name: 'Nexterra', game: 'Free Fire', imageUrl: '/map/free%20fire/nexterra.jpeg', hasAsset: true, aliases: ['nextera', 'next terra'] },
     { id: 'solara', name: 'Solara', game: 'Free Fire', imageUrl: '/map/free%20fire/solara.jpg', hasAsset: true, aliases: [] },
   ],
+  ScarFall: [
+    { id: 'mumbai', name: 'Mumbai', game: 'ScarFall', imageUrl: null, hasAsset: false, aliases: ['mumbai map'] },
+    { id: 'andaman', name: 'Andaman', game: 'ScarFall', imageUrl: null, hasAsset: false, aliases: ['andaman map'] },
+    { id: 'goa', name: 'Goa', game: 'ScarFall', imageUrl: null, hasAsset: false, aliases: ['goa map'] },
+    { id: 'kirok', name: 'Kirok', game: 'ScarFall', imageUrl: null, hasAsset: false, aliases: ['kirok map'] },
+    { id: 'snow-park', name: 'Snow Park', game: 'ScarFall', imageUrl: null, hasAsset: false, aliases: ['snowpark'] },
+  ],
 };
 
 export function getMapsForGame(gameName) {
@@ -34,7 +39,7 @@ export function getMapsForGame(gameName) {
 }
 
 export function getAllCatalogMaps() {
-  return [...GAME_MAP_CATALOG.BGMI, ...GAME_MAP_CATALOG['Free Fire']];
+  return [...GAME_MAP_CATALOG.BGMI, ...GAME_MAP_CATALOG['Free Fire'], ...GAME_MAP_CATALOG.ScarFall];
 }
 
 export function resolveMapEntry(gameName, rawMapName) {

@@ -982,6 +982,7 @@ const TournamentFormModal = ({
                       >
                         <option value="BGMI">BGMI (Battlegrounds Mobile India)</option>
                         <option value="Free Fire">Free Fire MAX</option>
+                        <option value="ScarFall">ScarFall</option>
                       </select>
                     </div>
                   </div>

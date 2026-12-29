@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { resolveAssetUrl } from './OverlayRenderer';
 import { resolveTeamTag } from '../utils/teamTag';
 import { resolveMapEntry } from '../utils/mapCatalog';
+import { getGameConfig } from '../utils/gameConfig';
 import { resolveBroadcastTheme, buildThemeCssVars } from '../utils/broadcastTheme';
 import { resolveBackgroundConfig } from '../utils/graphicsConfig';
 import BroadcastBackground from './BroadcastBackground';
@@ -77,9 +78,11 @@ const OverallStandingsBoard = ({
   });
 
   const isGameMode = mode === 'game';
-  const isFF = (tournament?.game_name || fetchedData?.tournament?.game_name) === 'Free Fire';
-  const winLabel = isFF ? 'BOOYAH!' : 'CHICKEN DINNER';
-  const winShort = isFF ? 'BOOYAH' : 'WWCD';
+  const activeGameName = tournament?.game_name || fetchedData?.tournament?.game_name || 'BGMI';
+  const activeGameCfg = getGameConfig(activeGameName);
+  const isFF = activeGameName === 'Free Fire';
+  const winLabel = activeGameCfg.victoryTitle === 'WINNER WINNER CHICKEN DINNER' ? 'CHICKEN DINNER' : activeGameCfg.victoryTitle;
+  const winShort = activeGameCfg.victoryShort;
   const championRushEnabled = Boolean(tournament?.champion_rush_enabled);
   const killPointValue = Number.isFinite(Number(tournament?.kill_point_value))
     ? Number(tournament.kill_point_value)

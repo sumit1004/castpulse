@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import { overlayApi } from '../api/client';
@@ -167,10 +167,27 @@ const ObsOverlay = () => {
     return () => clearTimeout(timer);
   }, [isObsMode]);
 
+  const queueHandlersRef = useRef({});
+  queueHandlersRef.current = {
+    refreshOverlaySnapshot,
+    enqueueMapIntro,
+    enqueueElimination,
+    enqueueKillLeader,
+    cancelKillLeader,
+    enqueueVictory,
+    syncPresentationFromServer,
+    applyServerPresentationState,
+    clearAllAnimations,
+    triggerManualGraphic,
+    replayCurrentGraphic,
+    stopCurrentGraphic,
+    cancelPendingGraphic,
+  };
+
   useEffect(() => {
     if (!streamKey) return;
 
-    refreshOverlaySnapshot();
+    queueHandlersRef.current.refreshOverlaySnapshot();
 
     const socket = io(SOCKET_URL, {
       transports: ['polling', 'websocket'],
@@ -216,7 +233,7 @@ const ObsOverlay = () => {
     });
 
     socket.on('tournament_updated', (data) => {
-      refreshOverlaySnapshot();
+      queueHandlersRef.current.refreshOverlaySnapshot();
       if (data?.teams) setTeams(data.teams);
       if (data?.overallStandings) setOverallStandings(data.overallStandings);
     });
@@ -229,7 +246,7 @@ const ObsOverlay = () => {
     });
 
     socket.on('tournament_points_reset', (data) => {
-      clearAllAnimations('points_reset');
+      queueHandlersRef.current.clearAllAnimations('points_reset');
       if (data?.tournament) {
         setTournament((prev) => ({ ...(prev || {}), ...data.tournament }));
       }
@@ -238,32 +255,32 @@ const ObsOverlay = () => {
     });
 
     socket.on('animations_cleared', (payload) => {
-      clearAllAnimations(payload?.reason || null);
+      queueHandlersRef.current.clearAllAnimations(payload?.reason || null);
     });
 
     socket.on('director_graphic_triggered', (data) => {
       if (!data?.action) return;
       if (data.action === 'stop_current') {
-        stopCurrentGraphic();
+        queueHandlersRef.current.stopCurrentGraphic();
       } else if (data.action === 'cancel_pending') {
-        cancelPendingGraphic();
+        queueHandlersRef.current.cancelPendingGraphic();
       } else if (data.action === 'replay_current') {
-        replayCurrentGraphic();
+        queueHandlersRef.current.replayCurrentGraphic();
       } else if (data.action === 'return_gameplay') {
-        clearAllAnimations('return_gameplay');
+        queueHandlersRef.current.clearAllAnimations('return_gameplay');
         setShowOverallBoard(false);
         setWidgetVisibility((prev) => ({ ...prev, hideAll: false }));
       } else if (data.graphicKey && data.payload) {
-        triggerManualGraphic(data.graphicKey, data.payload);
+        queueHandlersRef.current.triggerManualGraphic(data.graphicKey, data.payload);
       }
     });
 
     socket.on('map_intro_started', (payload) => {
-      enqueueMapIntro(payload);
+      queueHandlersRef.current.enqueueMapIntro(payload);
     });
 
     socket.on('presentation_state_updated', (pState) => {
-      applyServerPresentationState(pState);
+      queueHandlersRef.current.applyServerPresentationState(pState);
     });
 
     socket.on('overall_board_toggled', (data) => {
@@ -279,15 +296,15 @@ const ObsOverlay = () => {
     });
 
     socket.on('team_eliminated_animation', (data) => {
-      enqueueElimination(data);
+      queueHandlersRef.current.enqueueElimination(data);
     });
 
     socket.on('kill_leader_animation', (data) => {
-      enqueueKillLeader(data);
+      queueHandlersRef.current.enqueueKillLeader(data);
     });
 
     socket.on('kill_leader_cancelled', (data) => {
-      cancelKillLeader(data);
+      queueHandlersRef.current.cancelKillLeader(data);
     });
 
     socket.on('kill_leader_toggled', (data) => {
@@ -315,12 +332,12 @@ const ObsOverlay = () => {
     });
 
     socket.on('match_champion_reveal', (champTeam) => {
-      enqueueVictory(champTeam);
+      queueHandlersRef.current.enqueueVictory(champTeam);
     });
 
     socket.on('winner_triggered', (data) => {
       if (data?.team) {
-        enqueueVictory(data.team);
+        queueHandlersRef.current.enqueueVictory(data.team);
       }
     });
 
@@ -370,10 +387,10 @@ const ObsOverlay = () => {
           setTeamElimAnimEnabled(Boolean(controls.teamElimAnimEnabled));
         }
         if (controls.hideAll === false && !mapIntro && !matchEnding) {
-          clearAllAnimations();
+          queueHandlersRef.current.clearAllAnimations();
         }
       }
-      syncPresentationFromServer(presentation, matchEnding, mapIntro, controls);
+      queueHandlersRef.current.syncPresentationFromServer(presentation, matchEnding, mapIntro, controls);
       if (timer) {
         setTimerState(timer);
       }
@@ -383,7 +400,7 @@ const ObsOverlay = () => {
       if (controls) {
         setWidgetVisibility((prev) => {
           if (prev.hideAll && controls.hideAll === false) {
-            applyServerPresentationState({ state: PRESENTATION_STATES.LIVE_HUD });
+            queueHandlersRef.current.applyServerPresentationState({ state: PRESENTATION_STATES.LIVE_HUD });
           }
           return { ...prev, ...controls };
         });
@@ -426,7 +443,7 @@ const ObsOverlay = () => {
     return () => {
       socket.disconnect();
     };
-  }, [streamKey, refreshOverlaySnapshot, enqueueMapIntro, enqueueElimination, enqueueKillLeader, cancelKillLeader, enqueueVictory, syncPresentationFromServer, applyServerPresentationState, clearAllAnimations, triggerManualGraphic, replayCurrentGraphic, stopCurrentGraphic, cancelPendingGraphic]);
+  }, [streamKey]);
 
   const effectiveTransparent = isObsMode || bgMode === 'transparent';
 

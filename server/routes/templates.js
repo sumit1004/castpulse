@@ -23,8 +23,8 @@ import {
 
 const router = express.Router();
 
-const VALID_GAME_PRESETS = new Set(['BGMI', 'Free Fire', 'Universal']);
-const VALID_BG_CATEGORIES = new Set(['Free Fire', 'BGMI', 'Other']);
+const VALID_GAME_PRESETS = new Set(['BGMI', 'Free Fire', 'ScarFall', 'Universal']);
+const VALID_BG_CATEGORIES = new Set(['Free Fire', 'BGMI', 'ScarFall', 'Other']);
 const VALID_LB_POS = new Set(['top-right', 'top-left', 'bottom-left', 'hidden']);
 const VALID_TOP4_POS = new Set(['bottom-right', 'top-left', 'top-center', 'hidden']);
 const VALID_SPONSOR_POS = new Set(['top-left', 'top-right', 'bottom-center', 'hidden']);

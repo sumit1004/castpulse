@@ -22,6 +22,7 @@ import { apiLimiter } from './middleware/rateLimit.js';
 import { getJwtSecret } from './utils/security.js';
 import { logger } from './utils/logger.js';
 import { verifySmtpConfiguration } from './utils/mailer.js';
+import { getUploadsRoot } from './middleware/upload.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -125,15 +126,22 @@ app.use(cors(corsOptions));
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
-// Static file serving for uploads (dotfiles denied, no directory indexing)
+// Static file serving for persistent uploads (dotfiles denied, cross-origin safe for OBS & browsers)
+const uploadsRoot = getUploadsRoot();
+if (!fs.existsSync(uploadsRoot)) {
+  fs.mkdirSync(uploadsRoot, { recursive: true });
+}
 app.use(
   '/uploads',
-  express.static(path.join(__dirname, 'uploads'), {
+  express.static(uploadsRoot, {
     dotfiles: 'deny',
     index: false,
     maxAge: isProd ? '7d' : 0,
     setHeaders: (res) => {
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cache-Control', isProd ? 'public, max-age=604800' : 'no-cache');
     },
   })
 );

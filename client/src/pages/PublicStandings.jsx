@@ -7,6 +7,7 @@ import { resolveAssetUrl } from '../components/OverlayRenderer';
 import BrandLogo from '../components/BrandLogo';
 import CrownIcon from '../components/CrownIcon';
 import { resolveBroadcastTheme, buildThemeCssVars } from '../utils/broadcastTheme';
+import { getGameConfig } from '../utils/gameConfig';
 import './PublicStandings.css';
 
 function formatRelativeUpdate(ts) {
@@ -201,8 +202,9 @@ const PublicStandings = () => {
   const { tournament, organization, themeColors, overallStandings = [], matchesBreakdown = [] } = data;
   const theme = resolveBroadcastTheme({ accent_color: themeColors?.accentColor }, themeColors);
   const themeVars = buildThemeCssVars(theme);
+  const gameCfg = getGameConfig(tournament.game_name);
   const isFF = tournament.game_name === 'Free Fire';
-  const winLabel = isFF ? 'BOOYAH' : 'WWCD';
+  const winLabel = gameCfg.victoryShort;
   const championRushEnabled = Boolean(tournament.champion_rush_enabled);
 
   const selectedMatchObj =
